@@ -3,6 +3,7 @@ import br.eriktails.abccar.ui.CompactHomeLayout;
 import br.eriktails.abccar.ui.ConnectionStatusText;
 import br.eriktails.abccar.ui.DiagnosticLog;
 import br.eriktails.abccar.ui.LightDraft;
+import br.eriktails.abccar.ui.SuspensionCarMath;
 
 import java.util.List;
 
@@ -21,6 +22,7 @@ public class RedesignOfflineTest {
         testStableKeys();
         testLightDraft();
         testCompactHomeLayout();
+        testSuspensionCarMath();
         if (checks == 0) throw new AssertionError("No checks executed");
         System.out.println("REDESIGN_TESTS_OK (" + checks + " checks)");
     }
@@ -167,11 +169,75 @@ public class RedesignOfflineTest {
 
     private static void testCompactHomeLayout() {
         check(CompactHomeLayout.fitsS23Default(), "compact home fits S23 default viewport without scrolling");
-        check(CompactHomeLayout.spareHeightOnS23Dp() > 0, "compact home keeps positive spare height on S23");
+        eq(22, CompactHomeLayout.spareHeightOnS23Dp(), "compact home spare height on S23");
+        eq(753, CompactHomeLayout.totalHeightDp(), "compact home total height budget");
         check(CompactHomeLayout.touchTargetsMeetMinimum(), "compact touch targets are at least 48dp");
-        check(CompactHomeLayout.heroIsSmallerThanPrevious(), "compact hero is smaller than the previous hero");
         eq(58, CompactHomeLayout.TOP_BAR_DP, "top bar is one fixed-height row");
         eq(384, CompactHomeLayout.S23_WIDTH_DP, "S23 usable width in dp");
         eq(775, CompactHomeLayout.S23_AVAILABLE_HEIGHT_DP, "S23 usable height in dp");
+        eq(163, CompactHomeLayout.CAR_SCENE_HEIGHT_DP, "car scene height follows 851x360 aspect");
+    }
+
+    private static void near(float expected, float actual, float epsilon, String message) {
+        checks++;
+        if (Math.abs(expected - actual) > epsilon) {
+            throw new AssertionError(message + " expected=" + expected + " actual=" + actual);
+        }
+    }
+
+    private static void testSuspensionCarMath() {
+        eq(SuspensionCarMath.STATE_COUNT, SuspensionCarMath.FRONT_CM.length, "front height states");
+        eq(4, SuspensionCarMath.FRONT_CM.length, "front state count");
+        near(0f, SuspensionCarMath.frontCm(0), 1e-6f, "tudo baixo front cm");
+        near(0f, SuspensionCarMath.rearCm(0), 1e-6f, "tudo baixo rear cm");
+        near(4f, SuspensionCarMath.frontCm(1), 1e-6f, "memory 1 front cm");
+        near(6f, SuspensionCarMath.rearCm(1), 1e-6f, "memory 1 rear cm");
+        near(7f, SuspensionCarMath.frontCm(2), 1e-6f, "memory 2 front cm");
+        near(9f, SuspensionCarMath.rearCm(2), 1e-6f, "memory 2 rear cm");
+        near(10f, SuspensionCarMath.frontCm(3), 1e-6f, "memory 3 front cm");
+        near(13f, SuspensionCarMath.rearCm(3), 1e-6f, "memory 3 rear cm");
+
+        near(850f, (float) SuspensionCarMath.DURATION_MS, 0f, "body duration ms");
+        near(850f, (float) SuspensionCarMath.ORIGINAL_FADE_IN_DELAY_MS, 0f, "original delay ms");
+        near(160f, (float) SuspensionCarMath.ORIGINAL_FADE_MS, 0f, "original fade ms");
+        near(0.35f, SuspensionCarMath.BEZIER_X1, 0f, "bezier x1");
+        near(0.05f, SuspensionCarMath.BEZIER_Y1, 0f, "bezier y1");
+        near(0.20f, SuspensionCarMath.BEZIER_X2, 0f, "bezier x2");
+        near(1f, SuspensionCarMath.BEZIER_Y2, 0f, "bezier y2");
+
+        SuspensionCarMath.Transform t0 = SuspensionCarMath.forState(0);
+        float[] m0 = t0.svgMatrix();
+        near(1f, m0[0], 1e-6f, "state 0 matrix a");
+        near(0f, m0[1], 1e-6f, "state 0 matrix b");
+        near(0f, m0[2], 1e-6f, "state 0 matrix c");
+        near(1f, m0[3], 1e-6f, "state 0 matrix d");
+        near(0f, m0[4], 1e-6f, "state 0 matrix e");
+        near(0f, m0[5], 1e-6f, "state 0 matrix f");
+
+        // Expected values computed directly from the preview HTML script.
+        SuspensionCarMath.Transform t1 = SuspensionCarMath.forState(1);
+        near(0.9999723571230047f, t1.cos, 1e-5f, "state 1 cos");
+        near(-0.007435387673956263f, t1.sin, 1e-5f, "state 1 sin");
+        near(-1.7051081613967998f, t1.tx, 1e-4f, "state 1 tx");
+        near(-6.120401581631029f, t1.ty, 1e-4f, "state 1 ty");
+        near(182f, t1.mapX(182f, 230f), 1e-2f, "state 1 front axle x pivot");
+        near(230f - 7.48f, t1.mapY(182f, 230f), 1e-2f, "state 1 front axle lift");
+        near(SuspensionCarMath.FRONT_AXLE_X
+                        + SuspensionCarMath.AXLE_DISTANCE_PX * t1.cos,
+                t1.mapX(685f, 230f), 1e-2f, "state 1 rear axle x after rotation");
+        near(230f - 11.22f, t1.mapY(685f, 230f), 1e-2f, "state 1 rear axle lift");
+
+        SuspensionCarMath.Transform t2 = SuspensionCarMath.forState(2);
+        near(-11.730401581631043f, t2.ty, 1e-4f, "state 2 ty");
+        SuspensionCarMath.Transform t3 = SuspensionCarMath.forState(3);
+        near(-0.01115331274812772f, t3.angleRad, 1e-5f, "state 3 angle");
+        near(-2.553888793803972f, t3.tx, 1e-4f, "state 3 tx");
+        near(-16.655833729001614f, t3.ty, 1e-4f, "state 3 ty");
+
+        SuspensionCarMath.Transform same = SuspensionCarMath.forComponents(t3.angleRad, t3.tx, t3.ty);
+        near(t3.cos, same.cos, 1e-6f, "component cos matches matrix cos");
+        near(t3.sin, same.sin, 1e-6f, "component sin matches matrix sin");
+        near(t3.tx, same.tx, 0f, "component tx matches matrix tx");
+        near(t3.ty, same.ty, 0f, "component ty matches matrix ty");
     }
 }

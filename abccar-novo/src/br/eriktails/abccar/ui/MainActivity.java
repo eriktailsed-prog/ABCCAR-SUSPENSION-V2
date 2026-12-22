@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -11,7 +12,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -58,7 +63,15 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
     private static final int RESET_TOTAL_WRITES = 12;
     private static final long ERROR_TOAST_THROTTLE_MS = 2000L;
     private static final long FULL_DOWN_TOAST_THROTTLE_MS = 2500L;
-    private static final float BUTTON_RADIUS_DP = 14f;
+    private static final float BUTTON_RADIUS_DP = 13f;
+
+    private static final int PREVIEW_DANGER_TOP = 0xFF280E11;
+    private static final int PREVIEW_DANGER_BOTTOM = 0xFF3C1517;
+    private static final int PREVIEW_MEMORY_ACTIVE_FILL = 0xFFFFCA14;
+    private static final int PREVIEW_MEMORY_ACTIVE_STROKE = 0xFFFFE15D;
+    private static final int PREVIEW_MEMORY_ACTIVE_TEXT = 0xFF090909;
+    private static final int PREVIEW_MEMORY_NUMBER = 0xFFFFD300;
+    private static final int PREVIEW_MEMORY_NUMBER_ACTIVE = 0xFF0D0D0D;
 
     private static final int ACTIVE_TEXT_DARK = 0xFF04161C;
     private static final int AUTO_ACTIVE_TEXT = 0xFF06281E;
@@ -91,7 +104,8 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
     private Button btnMemoryOne;
     private Button btnMemoryTwo;
     private Button btnMemoryThree;
-    private TextView tvMemoryHint;
+    private SuspensionCarView carView;
+    private boolean carVisualInitialized;
 
     private boolean fullDownHighlighted;
 
@@ -341,24 +355,23 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
 
         LinearLayout content = Ui.column(this);
         content.setBackgroundColor(SportUi.SPORT_BG);
-        content.addView(buildHero());
+        content.addView(buildCarScene());
 
         LinearLayout body = Ui.column(this);
-        int padH = Ui.dp(this, CompactHomeLayout.BODY_PAD_H_DP);
-        body.setPadding(padH,
-                Ui.dp(this, compactLayout ? CompactHomeLayout.BODY_PAD_TOP_DP : 6),
-                padH,
+        body.setPadding(0, 0, 0,
                 Ui.dp(this, compactLayout ? CompactHomeLayout.BODY_PAD_BOTTOM_DP : 10));
         body.addView(buildAxisCard("Dianteira",
                 new Command[]{Command.FRONT_LEFT_UP, Command.FRONT_UP, Command.FRONT_RIGHT_UP},
                 new Command[]{Command.FRONT_LEFT_DOWN, Command.FRONT_DOWN, Command.FRONT_RIGHT_DOWN},
-                "Dianteira", R.drawable.ic_axis_front));
+                "Dianteira", R.drawable.ic_axis_front, false));
         body.addView(buildAxisCard("Traseira",
                 new Command[]{Command.BACK_LEFT_UP, Command.BACK_UP, Command.BACK_RIGHT_UP},
                 new Command[]{Command.BACK_LEFT_DOWN, Command.BACK_DOWN, Command.BACK_RIGHT_DOWN},
-                "Traseira", R.drawable.ic_axis_rear));
+                "Traseira", R.drawable.ic_axis_rear, true));
+        body.addView(buildRule(true));
         body.addView(buildActionRow());
-        body.addView(buildMemoryCard());
+        body.addView(buildRule(false));
+        body.addView(buildMemoryRow());
 
         content.addView(body, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -432,38 +445,64 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
         button.setTextColor(t);
     }
 
-    private View buildHero() {
-        ImageView hero = new ImageView(this);
-        hero.setImageResource(R.drawable.hero_208_prata);
-        hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        hero.setBackgroundColor(0xFF000000);
-        hero.setContentDescription("Peugeot 208 prata: imagem ilustrativa do ABC Car Air Suspension");
-        hero.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Ui.dp(this, compactLayout ? CompactHomeLayout.HERO_DP : 105)));
-        return hero;
+    private View buildCarScene() {
+        carView = new SuspensionCarView(this);
+        carView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return carView;
+    }
+
+    private View buildRule(boolean top) {
+        PreviewRuleView rule = new PreviewRuleView(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, CompactHomeLayout.RULE_DP));
+        lp.setMarginStart(Ui.dp(this, CompactHomeLayout.BODY_PAD_H_DP));
+        lp.setMarginEnd(Ui.dp(this, CompactHomeLayout.BODY_PAD_H_DP));
+        if (top) {
+            lp.topMargin = Ui.dp(this, CompactHomeLayout.AXIS_TO_RULE_DP);
+            lp.bottomMargin = Ui.dp(this, CompactHomeLayout.RULE_TO_ACTION_DP);
+        } else {
+            lp.topMargin = Ui.dp(this, CompactHomeLayout.ACTION_TO_RULE_DP);
+            lp.bottomMargin = Ui.dp(this, CompactHomeLayout.RULE_TO_MEMORY_DP);
+        }
+        rule.setLayoutParams(lp);
+        return rule;
+    }
+
+    private void setPreviewIcon(Button button, int iconRes, int tintColor) {
+        Drawable d = getDrawable(iconRes);
+        if (d != null) {
+            d = d.mutate();
+            d.setTint(tintColor);
+            int size = Ui.dp(this, 20);
+            d.setBounds(0, 0, size, size);
+        }
+        button.setCompoundDrawablesRelative(d, null, null, null);
+        button.setCompoundDrawablePadding(Ui.dp(this, 6));
     }
 
     private LinearLayout buildAxisCard(String title, Command[] upCmds, Command[] downCmds,
-                                       String axisDesc, int iconRes) {
+                                       String axisDesc, int iconRes, boolean lastAxis) {
         LinearLayout section = Ui.column(this);
+        int sidePad = Ui.dp(this, CompactHomeLayout.BODY_PAD_H_DP);
+        section.setPadding(sidePad, 0, sidePad, 0);
         LinearLayout.LayoutParams sectionLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sectionLp.bottomMargin = Ui.dp(this,
-                compactLayout ? CompactHomeLayout.AXIS_MARGIN_BOTTOM_DP : 14);
+                lastAxis ? 0 : (compactLayout ? CompactHomeLayout.AXIS_MARGIN_BOTTOM_DP : 14));
         section.setLayoutParams(sectionLp);
 
         LinearLayout header = Ui.row(this);
         header.addView(SportUi.icon(this, iconRes,
-                compactLayout ? 38 : 46, compactLayout ? 18 : 22, 0));
-        TextView label = Ui.text(this, title, compactLayout ? 17f : 21f, SportUi.TEXT, true);
+                compactLayout ? 60 : 46, compactLayout ? 27 : 22, 0));
+        TextView label = Ui.text(this, title, compactLayout ? 20f : 21f, SportUi.TEXT, true);
         label.setIncludeFontPadding(false);
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        labelLp.setMarginStart(Ui.dp(this, 7));
+        labelLp.setMarginStart(Ui.dp(this, 8));
         header.addView(label, labelLp);
         TextView hint = Ui.text(this, "Segure para mover",
-                compactLayout ? 10.5f : 11.5f, SportUi.MUTED, false);
+                compactLayout ? 12f : 11.5f, SportUi.MUTED, false);
         hint.setGravity(Gravity.END);
         header.addView(hint);
         LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
@@ -496,18 +535,19 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
             boolean center = i == 1;
             final Button button = SportUi.newButton(this);
             button.setText(labels[i]);
-            button.setTextSize(compactLayout ? 14f : 15.5f);
+            button.setTextSize(compactLayout ? 16.3f : 15.5f);
             button.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2));
+            button.setGravity(Gravity.CENTER);
             int arrow = up ? R.drawable.ic_arrow_up : R.drawable.ic_arrow_down;
             if (center) {
-                SportUi.styleButton(button, SportUi.YELLOW_BRIGHT, SportUi.YELLOW_DEEP,
-                        SportUi.YELLOW_STROKE, SportUi.ON_YELLOW, 14f, true);
-                SportUi.setIcon(button, arrow, SportUi.ON_YELLOW);
-                button.setTextColor(SportUi.ON_YELLOW);
+                SportUi.styleButton(button, 0xFFFFD600, 0xFFFFB706,
+                        0xFFFFD329, 0xFF120E00, BUTTON_RADIUS_DP, true);
+                setPreviewIcon(button, arrow, 0xFF120E00);
+                button.setTextColor(0xFF120E00);
             } else {
                 SportUi.styleButton(button, SportUi.BTN_TOP, SportUi.BTN_BOTTOM,
-                        SportUi.BTN_STROKE, SportUi.TEXT, 14f, false);
-                SportUi.setIcon(button, arrow, SportUi.TEXT);
+                        SportUi.BTN_STROKE, SportUi.TEXT, BUTTON_RADIUS_DP, false);
+                setPreviewIcon(button, arrow, SportUi.TEXT);
                 button.setTextColor(SportUi.TEXT);
             }
             button.setContentDescription(descriptions[i]);
@@ -531,38 +571,38 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
     }
 
     private LinearLayout buildActionRow() {
-        LinearLayout row = Ui.row(this);
+        PreviewActionRow row = new PreviewActionRow(this);
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.bottomMargin = Ui.dp(this,
-                compactLayout ? CompactHomeLayout.ACTION_MARGIN_BOTTOM_DP : 8);
+        rowLp.setMarginStart(Ui.dp(this, CompactHomeLayout.ACTION_SIDE_INSET_DP));
+        rowLp.setMarginEnd(Ui.dp(this, CompactHomeLayout.ACTION_SIDE_INSET_DP));
         row.setLayoutParams(rowLp);
 
         btnAuto = SportUi.newButton(this);
         btnAuto.setText("Auto");
-        btnAuto.setTextSize(compactLayout ? 13f : 13.5f);
-        btnAuto.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
+        btnAuto.setTextSize(15.3f);
+        btnAuto.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2));
         btnAuto.setContentDescription("Ajuste automático");
         btnAuto.setOnClickListener(v -> onAutoClick());
 
         btnFullDown = SportUi.newButton(this);
         btnFullDown.setText("Tudo baixo");
-        btnFullDown.setTextSize(compactLayout ? 13f : 13.5f);
-        btnFullDown.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
+        btnFullDown.setTextSize(15.3f);
+        btnFullDown.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2));
         btnFullDown.setContentDescription("Tudo baixo: segure para descer todos os cantos");
         btnFullDown.setOnClickListener(v -> onFullDownClick());
         btnFullDown.setOnTouchListener(fullDownTouchListener);
 
         btnPulse = SportUi.newButton(this);
         btnPulse.setText("Pulso");
-        btnPulse.setTextSize(compactLayout ? 13f : 13.5f);
-        btnPulse.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
+        btnPulse.setTextSize(15.3f);
+        btnPulse.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2));
         btnPulse.setContentDescription("Modo pulso");
         btnPulse.setOnClickListener(v -> onPulseClick());
 
         addWeightedAction(row, btnAuto, 1f, 0);
-        addWeightedAction(row, btnFullDown, 1.25f, 5);
-        addWeightedAction(row, btnPulse, 0.95f, 5);
+        addWeightedAction(row, btnFullDown, 1.12f, CompactHomeLayout.ACTION_BUTTON_GAP_DP);
+        addWeightedAction(row, btnPulse, 1f, CompactHomeLayout.ACTION_BUTTON_GAP_DP);
         return row;
     }
 
@@ -578,48 +618,34 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
             button.setMaxLines(2);
         }
         row.addView(button, lp);
-        button.setCompoundDrawablePadding(Ui.dp(this, 4));
+        button.setCompoundDrawablePadding(Ui.dp(this, 6));
     }
 
-    private LinearLayout buildMemoryCard() {
-        LinearLayout section = Ui.column(this);
-        section.setLayoutParams(Ui.lpMatch());
-
+    private LinearLayout buildMemoryRow() {
         LinearLayout row = Ui.row(this);
-        row.setLayoutParams(Ui.lpMatch());
-        btnMemoryOne = makeMemoryButton("Memória 1", "Memória 1", Command.MEMORY_ONE);
-        btnMemoryTwo = makeMemoryButton("Memória 2", "Memória 2", Command.MEMORY_TWO);
-        btnMemoryThree = makeMemoryButton("Memória 3", "Memória 3", Command.MEMORY_THREE);
-        addWeightedMemory(row, btnMemoryOne, 0);
-        addWeightedMemory(row, btnMemoryTwo, 5);
-        addWeightedMemory(row, btnMemoryThree, 5);
-        section.addView(row);
-
-        tvMemoryHint = Ui.text(this, "", compactLayout ? 10.5f : 11.5f, SportUi.MUTED, false);
-        tvMemoryHint.setIncludeFontPadding(false);
-        if (compactLayout) {
-            tvMemoryHint.setSingleLine(true);
-            tvMemoryHint.setEllipsize(TextUtils.TruncateAt.END);
-        } else {
-            tvMemoryHint.setMaxLines(3);
-        }
-        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintLp.topMargin = Ui.dp(this,
-                compactLayout ? CompactHomeLayout.MEMORY_HINT_MARGIN_TOP_DP : 6);
-        section.addView(tvMemoryHint, hintLp);
-        return section;
+        rowLp.setMarginStart(Ui.dp(this, CompactHomeLayout.ACTION_SIDE_INSET_DP));
+        rowLp.setMarginEnd(Ui.dp(this, CompactHomeLayout.ACTION_SIDE_INSET_DP));
+        row.setLayoutParams(rowLp);
+        btnMemoryOne = makeMemoryButton(1, Command.MEMORY_ONE);
+        btnMemoryTwo = makeMemoryButton(2, Command.MEMORY_TWO);
+        btnMemoryThree = makeMemoryButton(3, Command.MEMORY_THREE);
+        addWeightedMemory(row, btnMemoryOne, 0);
+        addWeightedMemory(row, btnMemoryTwo, CompactHomeLayout.MEMORY_BUTTON_GAP_DP);
+        addWeightedMemory(row, btnMemoryThree, CompactHomeLayout.MEMORY_BUTTON_GAP_DP);
+        return row;
     }
 
-    private Button makeMemoryButton(String label, String description, final Command command) {
+    private Button makeMemoryButton(int number, final Command command) {
         Button button = SportUi.newButton(this);
-        button.setText(label);
-        button.setTextSize(compactLayout ? 13.5f : 14f);
-        button.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
-        button.setContentDescription(description);
+        button.setTextSize(15.3f);
+        button.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2));
+        button.setContentDescription("Memória " + number);
         button.setTag(command);
         button.setOnClickListener(v -> onMemoryClick(command));
         button.setOnTouchListener(memoryTouchListener);
+        styleMemoryButton(button, false, number);
         return button;
     }
 
@@ -662,9 +688,13 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
         updateSelectionViews();
         updatePulseVisual();
         updateAutoVisual();
-        tvMemoryHint.setText(prefs.isFullLayout()
-                ? "Toque para acionar • Segure para registrar a posição"
-                : "Toque para acionar a posição memorizada.");
+        boolean fullLayout = prefs.isFullLayout();
+        String memorySuffix = fullLayout
+                ? ". Toque para acionar; segure para registrar a posição."
+                : ". Toque para acionar a posição memorizada.";
+        btnMemoryOne.setContentDescription("Memória 1" + memorySuffix);
+        btnMemoryTwo.setContentDescription("Memória 2" + memorySuffix);
+        btnMemoryThree.setContentDescription("Memória 3" + memorySuffix);
     }
 
     private void updateSelectionViews() {
@@ -673,45 +703,69 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
         boolean m2 = !fullDownHighlighted && last == Command.MEMORY_TWO.value();
         boolean m3 = !fullDownHighlighted && last == Command.MEMORY_THREE.value();
 
-        styleMemoryButton(btnMemoryOne, m1);
-        styleMemoryButton(btnMemoryTwo, m2);
-        styleMemoryButton(btnMemoryThree, m3);
-        if (fullDownHighlighted) {
-            SportUi.styleButton(btnFullDown, SportUi.YELLOW_BRIGHT, SportUi.YELLOW_DEEP,
-                    SportUi.YELLOW_STROKE, SportUi.ON_YELLOW, BUTTON_RADIUS_DP, true);
-            SportUi.setIcon(btnFullDown, R.drawable.ic_double_down, SportUi.ON_YELLOW);
-            btnFullDown.setTextColor(SportUi.ON_YELLOW);
-        } else {
-            SportUi.styleButton(btnFullDown, SportUi.DANGER_BG_TOP, SportUi.DANGER_BG_BOTTOM,
-                    SportUi.DANGER_STROKE, SportUi.DANGER, BUTTON_RADIUS_DP, true);
-            SportUi.setIcon(btnFullDown, R.drawable.ic_double_down, SportUi.DANGER);
-            btnFullDown.setTextColor(SportUi.DANGER);
+        styleMemoryButton(btnMemoryOne, m1, 1);
+        styleMemoryButton(btnMemoryTwo, m2, 2);
+        styleMemoryButton(btnMemoryThree, m3, 3);
+        boolean fullDownActive = !m1 && !m2 && !m3;
+        SportUi.styleButton(btnFullDown, PREVIEW_DANGER_TOP, PREVIEW_DANGER_BOTTOM,
+                fullDownActive ? 0xFFFF5050 : SportUi.DANGER_STROKE,
+                SportUi.DANGER, BUTTON_RADIUS_DP, true);
+        setPreviewIcon(btnFullDown, R.drawable.ic_double_down, SportUi.DANGER);
+        btnFullDown.setTextColor(SportUi.DANGER);
+        btnFullDown.setSelected(fullDownActive);
+
+        int visualState = m1 ? SuspensionCarMath.STATE_MEMORIA_1
+                : m2 ? SuspensionCarMath.STATE_MEMORIA_2
+                : m3 ? SuspensionCarMath.STATE_MEMORIA_3
+                : SuspensionCarMath.STATE_TUDO_BAIXO;
+        if (carView != null) {
+            if (!carVisualInitialized) {
+                carView.setState(visualState, false);
+                carVisualInitialized = true;
+            } else {
+                carView.setState(visualState, true);
+            }
         }
     }
 
-    private void styleMemoryButton(Button button, boolean active) {
+    private void styleMemoryButton(Button button, boolean active, int number) {
         if (active) {
-            SportUi.styleButton(button, SportUi.YELLOW_BRIGHT, SportUi.YELLOW_DEEP,
-                    SportUi.YELLOW_STROKE, SportUi.ON_YELLOW, BUTTON_RADIUS_DP, true);
-            button.setTextColor(SportUi.ON_YELLOW);
+            SportUi.styleButton(button, PREVIEW_MEMORY_ACTIVE_FILL, PREVIEW_MEMORY_ACTIVE_FILL,
+                    PREVIEW_MEMORY_ACTIVE_STROKE, PREVIEW_MEMORY_ACTIVE_TEXT,
+                    BUTTON_RADIUS_DP, true);
         } else {
             SportUi.styleButton(button, SportUi.BTN_TOP, SportUi.BTN_BOTTOM,
                     SportUi.BTN_STROKE, SportUi.TEXT, BUTTON_RADIUS_DP, false);
-            button.setTextColor(SportUi.TEXT);
         }
+        button.setSelected(active);
+        setMemoryLabel(button, number, active);
+    }
+
+    private void setMemoryLabel(Button button, int number, boolean active) {
+        String label = "Memória ";
+        String value = String.valueOf(number);
+        final SpannableString text = new SpannableString(label + value);
+        int start = label.length();
+        text.setSpan(new ForegroundColorSpan(active
+                        ? PREVIEW_MEMORY_NUMBER_ACTIVE : PREVIEW_MEMORY_NUMBER),
+                start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.setSpan(new RelativeSizeSpan(1.4f),
+                start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        button.setText(text);
+        button.setTextColor(active ? PREVIEW_MEMORY_ACTIVE_TEXT : SportUi.TEXT);
     }
 
     private void updatePulseVisual() {
         boolean on = prefs.isPulseEnabled();
         if (on) {
-            SportUi.styleButton(btnPulse, 0xFF332702, 0xFF211A04, SportUi.YELLOW_STROKE,
+            SportUi.styleButton(btnPulse, 0xFF322702, 0xFF211A04, 0xFFFFCE00,
                     SportUi.YELLOW, BUTTON_RADIUS_DP, false);
-            SportUi.setIcon(btnPulse, R.drawable.ic_pulse, SportUi.YELLOW);
+            setPreviewIcon(btnPulse, R.drawable.ic_pulse, SportUi.YELLOW);
             btnPulse.setTextColor(SportUi.YELLOW);
         } else {
             SportUi.styleButton(btnPulse, SportUi.BTN_TOP, SportUi.BTN_BOTTOM,
                     SportUi.BTN_STROKE, SportUi.TEXT, BUTTON_RADIUS_DP, false);
-            SportUi.setIcon(btnPulse, R.drawable.ic_pulse, SportUi.TEXT);
+            setPreviewIcon(btnPulse, R.drawable.ic_pulse, SportUi.TEXT);
             btnPulse.setTextColor(SportUi.TEXT);
         }
         btnPulse.setSelected(on);
@@ -725,14 +779,14 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
     private void updateAutoVisual() {
         boolean on = prefs.isAutoEnabled();
         if (on) {
-            SportUi.styleButton(btnAuto, SportUi.YELLOW_BRIGHT, SportUi.YELLOW_DEEP,
-                    SportUi.YELLOW_STROKE, SportUi.ON_YELLOW, BUTTON_RADIUS_DP, true);
-            SportUi.setIcon(btnAuto, R.drawable.ic_auto_a, SportUi.ON_YELLOW);
-            btnAuto.setTextColor(SportUi.ON_YELLOW);
+            SportUi.styleButton(btnAuto, 0xFFFFD600, 0xFFFFB706, 0xFFFFD329,
+                    0xFF120E00, BUTTON_RADIUS_DP, true);
+            setPreviewIcon(btnAuto, R.drawable.ic_auto_a, 0xFF120E00);
+            btnAuto.setTextColor(0xFF120E00);
         } else {
             SportUi.styleButton(btnAuto, SportUi.BTN_TOP, SportUi.BTN_BOTTOM,
                     SportUi.BTN_STROKE, SportUi.TEXT, BUTTON_RADIUS_DP, false);
-            SportUi.setIcon(btnAuto, R.drawable.ic_auto_a, SportUi.TEXT);
+            setPreviewIcon(btnAuto, R.drawable.ic_auto_a, SportUi.TEXT);
             btnAuto.setTextColor(SportUi.TEXT);
         }
         btnAuto.setSelected(on);
