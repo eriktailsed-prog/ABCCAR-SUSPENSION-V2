@@ -4,6 +4,7 @@ import br.eriktails.abccar.ui.ConnectionStatusText;
 import br.eriktails.abccar.ui.DiagnosticLog;
 import br.eriktails.abccar.ui.LightDraft;
 import br.eriktails.abccar.ui.SuspensionCarMath;
+import br.eriktails.abccar.ui.SuspensionCarMotion;
 
 import java.util.List;
 
@@ -23,6 +24,7 @@ public class RedesignOfflineTest {
         testLightDraft();
         testCompactHomeLayout();
         testSuspensionCarMath();
+        testSuspensionCarMotionRegression();
         if (checks == 0) throw new AssertionError("No checks executed");
         System.out.println("REDESIGN_TESTS_OK (" + checks + " checks)");
     }
@@ -176,6 +178,102 @@ public class RedesignOfflineTest {
         eq(384, CompactHomeLayout.S23_WIDTH_DP, "S23 usable width in dp");
         eq(775, CompactHomeLayout.S23_AVAILABLE_HEIGHT_DP, "S23 usable height in dp");
         eq(163, CompactHomeLayout.CAR_SCENE_HEIGHT_DP, "car scene height follows 851x360 aspect");
+    }
+
+    private static void testSuspensionCarMotionRegression() {
+        SuspensionCarMath.Transform t1 = SuspensionCarMath.forState(SuspensionCarMath.STATE_MEMORIA_1);
+        SuspensionCarMath.Transform t2 = SuspensionCarMath.forState(SuspensionCarMath.STATE_MEMORIA_2);
+
+        SuspensionCarMotion motion = new SuspensionCarMotion();
+        check(!motion.setState(SuspensionCarMath.STATE_TUDO_BAIXO, true),
+                "same initial target with animate=true is idempotent");
+        check(motion.setState(SuspensionCarMath.STATE_MEMORIA_1, true),
+                "first memory transition starts");
+        check(motion.isAnimating(), "transition is active");
+        long generation = motion.getGeneration();
+        float startTy = motion.getCurrentTy();
+
+        // Repeated status while moving must not cancel/restart/snap.
+        motion.applyProgress(bezierY(0.35f));
+        float midTy = motion.getCurrentTy();
+        check(midTy < startTy && midTy > t1.ty, "intermediate frame lies between start and target");
+        check(!motion.setState(SuspensionCarMath.STATE_MEMORIA_1, true),
+                "repeated status for same target during movement is a no-op");
+        eq(generation, motion.getGeneration(), "repeat during movement keeps generation");
+        check(motion.isAnimating(), "repeat during movement keeps animation active");
+        near(midTy, motion.getCurrentTy(), 0f, "repeat during movement keeps current frame");
+
+        motion.applyProgress(bezierY(0.55f));
+        float laterTy = motion.getCurrentTy();
+        check(laterTy < midTy && laterTy > t1.ty, "animation advances and does not snap to target");
+        motion.applyProgress(1f);
+        check(!motion.isAnimating(), "animation finishes at target");
+        near(t1.ty, motion.getCurrentTy(), 1e-5f, "finished frame equals memory 1 target");
+        check(!motion.setState(SuspensionCarMath.STATE_MEMORIA_1, true),
+                "repeated status after completion is idempotent");
+        check(motion.setState(SuspensionCarMath.STATE_MEMORIA_1, false),
+                "explicit snap is accepted");
+        check(!motion.isAnimating(), "explicit snap does not animate");
+        near(t1.ty, motion.getCurrentTy(), 1e-5f, "explicit snap frame equals target");
+
+        // Quick switch: new target starts from the currently displayed frame.
+        SuspensionCarMotion quick = new SuspensionCarMotion();
+        check(quick.setState(SuspensionCarMath.STATE_MEMORIA_1, true), "quick test starts memory 1");
+        quick.applyProgress(bezierY(0.4f));
+        float handoffAngle = quick.getCurrentAngle();
+        float handoffTx = quick.getCurrentTx();
+        float handoffTy = quick.getCurrentTy();
+        long beforeSwitch = quick.getGeneration();
+        check(quick.setState(SuspensionCarMath.STATE_MEMORIA_2, true), "quick switch to memory 2 starts");
+        eq(beforeSwitch + 1, quick.getGeneration(), "quick switch increments generation");
+        near(handoffAngle, quick.getCurrentAngle(), 0f, "quick switch keeps angle frame as start");
+        near(handoffTx, quick.getCurrentTx(), 0f, "quick switch keeps tx frame as start");
+        near(handoffTy, quick.getCurrentTy(), 0f, "quick switch keeps ty frame as start");
+        quick.applyProgress(bezierY(0.2f));
+        check((quick.getCurrentTy() - handoffTy) * (t2.ty - handoffTy) > 0f,
+                "quick switch moves toward new target");
+        check(Math.abs(quick.getCurrentTy() - t2.ty) > 1e-3f,
+                "quick switch frame is intermediate, not snapped to target");
+        quick.applyProgress(1f);
+        near(t2.ty, quick.getCurrentTy(), 1e-5f, "quick switch finishes at memory 2 target");
+
+        // Canceled transition can be restarted for the same target from its held frame.
+        SuspensionCarMotion canceled = new SuspensionCarMotion();
+        check(canceled.setState(SuspensionCarMath.STATE_MEMORIA_1, true), "cancel test starts");
+        canceled.applyProgress(bezierY(0.5f));
+        float heldTy = canceled.getCurrentTy();
+        canceled.cancel();
+        check(!canceled.isAnimating(), "cancel stops active transition");
+        near(heldTy, canceled.getCurrentTy(), 0f, "cancel keeps held frame");
+        check(canceled.setState(SuspensionCarMath.STATE_MEMORIA_1, true),
+                "same target after cancel restarts from held frame");
+        near(heldTy, canceled.getCurrentTy(), 0f, "restart starts from held frame");
+        canceled.applyProgress(bezierY(0.5f));
+        check(Math.abs(canceled.getCurrentTy() - heldTy) > 1e-4f,
+                "restarted transition advances from held frame");
+    }
+
+    /** CSS cubic-bezier(BEZIER_*) evaluated for tests (same curve as PathInterpolator). */
+    private static float bezierY(float x) {
+        float x1 = SuspensionCarMath.BEZIER_X1;
+        float y1 = SuspensionCarMath.BEZIER_Y1;
+        float x2 = SuspensionCarMath.BEZIER_X2;
+        float y2 = SuspensionCarMath.BEZIER_Y2;
+        float lo = 0f;
+        float hi = 1f;
+        for (int i = 0; i < 30; i++) {
+            float mid = (lo + hi) / 2f;
+            float estimate = bezierAxis(mid, x1, x2);
+            if (estimate < x) lo = mid;
+            else hi = mid;
+        }
+        float t = (lo + hi) / 2f;
+        return bezierAxis(t, y1, y2);
+    }
+
+    private static float bezierAxis(float t, float p1, float p2) {
+        float u = 1f - t;
+        return 3f * u * u * t * p1 + 3f * u * t * t * p2 + t * t * t;
     }
 
     private static void near(float expected, float actual, float epsilon, String message) {
