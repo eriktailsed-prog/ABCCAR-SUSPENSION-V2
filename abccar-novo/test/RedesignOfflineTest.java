@@ -1,4 +1,5 @@
 import br.eriktails.abccar.ble.ConnectionState;
+import br.eriktails.abccar.ui.CompactHomeLayout;
 import br.eriktails.abccar.ui.ConnectionStatusText;
 import br.eriktails.abccar.ui.DiagnosticLog;
 import br.eriktails.abccar.ui.LightDraft;
@@ -19,6 +20,7 @@ public class RedesignOfflineTest {
         testPlaceholdersAndEmpty();
         testStableKeys();
         testLightDraft();
+        testCompactHomeLayout();
         if (checks == 0) throw new AssertionError("No checks executed");
         System.out.println("REDESIGN_TESTS_OK (" + checks + " checks)");
     }
@@ -161,5 +163,15 @@ public class RedesignOfflineTest {
         eq(br.eriktails.abccar.core.ColorLight.Colors.BLACK, defaults.getDraft(), "null saved defaults to no color");
         defaults.select(null);
         eq(br.eriktails.abccar.core.ColorLight.Colors.BLACK, defaults.getDraft(), "null selection ignored");
+    }
+
+    private static void testCompactHomeLayout() {
+        check(CompactHomeLayout.fitsS23Default(), "compact home fits S23 default viewport without scrolling");
+        check(CompactHomeLayout.spareHeightOnS23Dp() > 0, "compact home keeps positive spare height on S23");
+        check(CompactHomeLayout.touchTargetsMeetMinimum(), "compact touch targets are at least 48dp");
+        check(CompactHomeLayout.heroIsSmallerThanPrevious(), "compact hero is smaller than the previous hero");
+        eq(58, CompactHomeLayout.TOP_BAR_DP, "top bar is one fixed-height row");
+        eq(384, CompactHomeLayout.S23_WIDTH_DP, "S23 usable width in dp");
+        eq(775, CompactHomeLayout.S23_AVAILABLE_HEIGHT_DP, "S23 usable height in dp");
     }
 }

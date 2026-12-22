@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -76,9 +77,9 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
     private int autoReconnectAttempts;
     private boolean suppressAutoReconnect;
     private boolean resumed;
+    private boolean compactLayout;
 
-    // Status card
-    private TextView tvStatePill;
+    // Top bar status/action (one compact button per state)
     private Button btnConnect;
     private Button btnDisconnect;
     private AlertDialog reconnectDialog;
@@ -174,6 +175,7 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
             intent.removeExtra(EXTRA_SYNC_SUCCESS);
         }
 
+        compactLayout = getResources().getConfiguration().fontScale <= 1.05f;
         setScreen(buildRoot());
 
         fullDownHighlighted = prefs.getLastMemorySelected() == Command.FULL_DOWN.value();
@@ -329,6 +331,8 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
         LinearLayout root = Ui.column(this);
         root.setBackgroundColor(SportUi.SPORT_BG);
 
+        root.addView(buildTopBar());
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(false);
@@ -337,12 +341,14 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
 
         LinearLayout content = Ui.column(this);
         content.setBackgroundColor(SportUi.SPORT_BG);
-        content.addView(buildTopBar());
         content.addView(buildHero());
 
         LinearLayout body = Ui.column(this);
-        int padH = Ui.dp(this, 14);
-        body.setPadding(padH, Ui.dp(this, 8), padH, Ui.dp(this, 14));
+        int padH = Ui.dp(this, CompactHomeLayout.BODY_PAD_H_DP);
+        body.setPadding(padH,
+                Ui.dp(this, compactLayout ? CompactHomeLayout.BODY_PAD_TOP_DP : 6),
+                padH,
+                Ui.dp(this, compactLayout ? CompactHomeLayout.BODY_PAD_BOTTOM_DP : 10));
         body.addView(buildAxisCard("Dianteira",
                 new Command[]{Command.FRONT_LEFT_UP, Command.FRONT_UP, Command.FRONT_RIGHT_UP},
                 new Command[]{Command.FRONT_LEFT_DOWN, Command.FRONT_DOWN, Command.FRONT_RIGHT_DOWN},
@@ -352,7 +358,6 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
                 new Command[]{Command.BACK_LEFT_DOWN, Command.BACK_DOWN, Command.BACK_RIGHT_DOWN},
                 "Traseira", R.drawable.ic_axis_rear));
         body.addView(buildActionRow());
-        body.addView(Ui.spacer(this, 14));
         body.addView(buildMemoryCard());
 
         content.addView(body, new LinearLayout.LayoutParams(
@@ -366,31 +371,27 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
     }
 
     private View buildTopBar() {
-        LinearLayout wrapper = Ui.column(this);
-        wrapper.setBackgroundColor(0xFF000000);
-        wrapper.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 0));
-
         LinearLayout bar = Ui.row(this);
-        bar.setLayoutParams(Ui.lpMatch());
+        bar.setBackgroundColor(0xFF000000);
+        bar.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 4), 0);
+        bar.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, CompactHomeLayout.TOP_BAR_DP)));
 
         ImageView brand = new ImageView(this);
         brand.setImageResource(R.drawable.brand_abccar);
-        brand.setScaleType(ImageView.ScaleType.FIT_START);
+        brand.setScaleType(ImageView.ScaleType.FIT_CENTER);
         brand.setBackgroundColor(0xFF000000);
         brand.setContentDescription("ABC Car+ Air Suspension");
-        bar.addView(brand, new LinearLayout.LayoutParams(0, Ui.dp(this, 58), 1f));
+        bar.addView(brand, new LinearLayout.LayoutParams(Ui.dp(this, 100), Ui.dp(this, 44)));
 
-        tvStatePill = Ui.text(this, "", 11.5f, SportUi.MUTED, true);
-        tvStatePill.setGravity(Gravity.CENTER);
-        tvStatePill.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
-        tvStatePill.setBackground(SportUi.pillBackground(SportUi.MUTED));
-        tvStatePill.setMaxLines(2);
-        tvStatePill.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pillLp.setMarginStart(Ui.dp(this, 4));
-        pillLp.setMarginEnd(Ui.dp(this, 2));
-        bar.addView(tvStatePill, pillLp);
+        btnConnect = newStatusButton();
+        btnConnect.setOnClickListener(v -> onConnectClicked());
+        bar.addView(btnConnect, statusButtonLp());
+
+        btnDisconnect = newStatusButton();
+        btnDisconnect.setOnClickListener(v -> onDisconnectClicked());
+        btnDisconnect.setVisibility(View.GONE);
+        bar.addView(btnDisconnect, statusButtonLp());
 
         Button settings = SportUi.iconButton(this, R.drawable.ic_gear, "Abrir configurações", 48,
                 SportUi.TEXT, v -> {
@@ -398,51 +399,48 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
                     startActivityForResult(intent, REQUEST_SETTINGS);
                 });
         bar.addView(settings);
-        wrapper.addView(bar);
+        return bar;
+    }
 
-        LinearLayout actions = Ui.row(this);
-        actions.setGravity(Gravity.END);
-        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        actionsLp.topMargin = Ui.dp(this, 2);
-        actionsLp.bottomMargin = Ui.dp(this, 4);
+    private LinearLayout.LayoutParams statusButtonLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, Ui.dp(this, 48), 1f);
+        lp.setMarginStart(Ui.dp(this, 4));
+        lp.setMarginEnd(Ui.dp(this, 2));
+        return lp;
+    }
 
-        btnConnect = SportUi.newButton(this);
-        btnConnect.setText("Conectar");
-        btnConnect.setTextSize(13.5f);
-        btnConnect.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
-        SportUi.styleButton(btnConnect, SportUi.YELLOW_BRIGHT, SportUi.YELLOW_DEEP,
-                SportUi.YELLOW_STROKE, SportUi.ON_YELLOW, 12f, true);
-        btnConnect.setContentDescription("Conectar ao módulo ABC Car");
-        btnConnect.setOnClickListener(v -> onConnectClicked());
-        actions.addView(btnConnect, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 48)));
+    private Button newStatusButton() {
+        Button button = SportUi.newButton(this);
+        button.setTextSize(10.5f);
+        button.setSingleLine(true);
+        button.setMaxLines(1);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        button.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
+        button.setMinHeight(Ui.dp(this, 48));
+        button.setMinimumHeight(Ui.dp(this, 48));
+        button.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        return button;
+    }
 
-        btnDisconnect = SportUi.newButton(this);
-        btnDisconnect.setText("Desconectar");
-        btnDisconnect.setTextSize(13.5f);
-        btnDisconnect.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
-        SportUi.styleButton(btnDisconnect, SportUi.DANGER_BG_TOP, SportUi.DANGER_BG_BOTTOM,
-                SportUi.DANGER_STROKE, SportUi.DANGER, 12f, true);
-        btnDisconnect.setContentDescription("Desconectar do módulo ABC Car");
-        btnDisconnect.setOnClickListener(v -> onDisconnectClicked());
-        btnDisconnect.setVisibility(View.GONE);
-        actions.addView(btnDisconnect, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 48)));
-
-        wrapper.addView(actions, actionsLp);
-        return wrapper;
+    private void styleStatusButton(Button button, int tone) {
+        int t = tone == 0 ? SportUi.MUTED : tone;
+        int top = SportUi.blend(0xFF1D1D1E, t, 0.16f);
+        int bottom = SportUi.blend(0xFF121213, t, 0.10f);
+        int stroke = SportUi.blend(0xFF626264, t, 0.55f);
+        SportUi.styleButton(button, top, bottom, stroke, t, 999f, true);
+        button.setTextColor(t);
     }
 
     private View buildHero() {
         ImageView hero = new ImageView(this);
         hero.setImageResource(R.drawable.hero_208_prata);
-        hero.setAdjustViewBounds(true);
         hero.setScaleType(ImageView.ScaleType.FIT_CENTER);
         hero.setBackgroundColor(0xFF000000);
         hero.setContentDescription("Peugeot 208 prata: imagem ilustrativa do ABC Car Air Suspension");
         hero.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Ui.dp(this, compactLayout ? CompactHomeLayout.HERO_DP : 105)));
         return hero;
     }
 
@@ -451,22 +449,29 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
         LinearLayout section = Ui.column(this);
         LinearLayout.LayoutParams sectionLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sectionLp.bottomMargin = Ui.dp(this, 14);
+        sectionLp.bottomMargin = Ui.dp(this,
+                compactLayout ? CompactHomeLayout.AXIS_MARGIN_BOTTOM_DP : 14);
         section.setLayoutParams(sectionLp);
 
         LinearLayout header = Ui.row(this);
-        header.addView(SportUi.icon(this, iconRes, 46, 22, 0));
-        TextView label = Ui.text(this, title, 21f, SportUi.TEXT, true);
+        header.addView(SportUi.icon(this, iconRes,
+                compactLayout ? 38 : 46, compactLayout ? 18 : 22, 0));
+        TextView label = Ui.text(this, title, compactLayout ? 17f : 21f, SportUi.TEXT, true);
+        label.setIncludeFontPadding(false);
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        labelLp.setMarginStart(Ui.dp(this, 8));
+        labelLp.setMarginStart(Ui.dp(this, 7));
         header.addView(label, labelLp);
-        TextView hint = Ui.text(this, "Segure para mover", 11.5f, SportUi.MUTED, false);
+        TextView hint = Ui.text(this, "Segure para mover",
+                compactLayout ? 10.5f : 11.5f, SportUi.MUTED, false);
         hint.setGravity(Gravity.END);
         header.addView(hint);
         LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        headerLp.bottomMargin = Ui.dp(this, 8);
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                compactLayout ? Ui.dp(this, CompactHomeLayout.AXIS_HEADER_DP)
+                        : ViewGroup.LayoutParams.WRAP_CONTENT);
+        headerLp.bottomMargin = Ui.dp(this,
+                compactLayout ? CompactHomeLayout.AXIS_HEADER_MARGIN_BOTTOM_DP : 8);
         section.addView(header, headerLp);
 
         section.addView(buildAxisRow(upCmds,
@@ -475,7 +480,8 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
                 true));
         LinearLayout.LayoutParams secondLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        secondLp.topMargin = Ui.dp(this, 6);
+        secondLp.topMargin = Ui.dp(this,
+                compactLayout ? CompactHomeLayout.DIR_ROW_GAP_DP : 6);
         section.addView(buildAxisRow(downCmds,
                 new String[]{"Esq.", "Descer", "Dir."},
                 new String[]{axisDesc + " esquerda descer", axisDesc + " descer", axisDesc + " direita descer"},
@@ -490,8 +496,8 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
             boolean center = i == 1;
             final Button button = SportUi.newButton(this);
             button.setText(labels[i]);
-            button.setTextSize(15.5f);
-            button.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+            button.setTextSize(compactLayout ? 14f : 15.5f);
+            button.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2));
             int arrow = up ? R.drawable.ic_arrow_up : R.drawable.ic_arrow_down;
             if (center) {
                 SportUi.styleButton(button, SportUi.YELLOW_BRIGHT, SportUi.YELLOW_DEEP,
@@ -507,9 +513,18 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
             button.setContentDescription(descriptions[i]);
             button.setTag(commands[i]);
             button.setOnTouchListener(directionalTouchListener);
+            int height = compactLayout
+                    ? Ui.dp(this, CompactHomeLayout.DIR_ROW_DP)
+                    : ViewGroup.LayoutParams.WRAP_CONTENT;
+            if (!compactLayout) {
+                button.setMinHeight(Ui.dp(this, CompactHomeLayout.MIN_TOUCH_DP));
+                button.setMinimumHeight(Ui.dp(this, CompactHomeLayout.MIN_TOUCH_DP));
+                button.setMaxLines(2);
+            }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, Ui.dp(this, 58), center ? 1.4f : 1f);
-            lp.setMarginStart(Ui.dp(this, i == 0 ? 0 : 6));
+                    0, height, center ? 1.4f : 1f);
+            lp.setMarginStart(Ui.dp(this, i == 0 ? 0
+                    : compactLayout ? CompactHomeLayout.DIR_ROW_GAP_DP : 6));
             row.addView(button, lp);
         }
         return row;
@@ -517,39 +532,51 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
 
     private LinearLayout buildActionRow() {
         LinearLayout row = Ui.row(this);
-        row.setLayoutParams(Ui.lpMatch());
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = Ui.dp(this,
+                compactLayout ? CompactHomeLayout.ACTION_MARGIN_BOTTOM_DP : 8);
+        row.setLayoutParams(rowLp);
 
         btnAuto = SportUi.newButton(this);
         btnAuto.setText("Auto");
-        btnAuto.setTextSize(13.5f);
-        btnAuto.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+        btnAuto.setTextSize(compactLayout ? 13f : 13.5f);
+        btnAuto.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
         btnAuto.setContentDescription("Ajuste automático");
         btnAuto.setOnClickListener(v -> onAutoClick());
 
         btnFullDown = SportUi.newButton(this);
         btnFullDown.setText("Tudo baixo");
-        btnFullDown.setTextSize(13.5f);
-        btnFullDown.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+        btnFullDown.setTextSize(compactLayout ? 13f : 13.5f);
+        btnFullDown.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
         btnFullDown.setContentDescription("Tudo baixo: segure para descer todos os cantos");
         btnFullDown.setOnClickListener(v -> onFullDownClick());
         btnFullDown.setOnTouchListener(fullDownTouchListener);
 
         btnPulse = SportUi.newButton(this);
         btnPulse.setText("Pulso");
-        btnPulse.setTextSize(13.5f);
-        btnPulse.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+        btnPulse.setTextSize(compactLayout ? 13f : 13.5f);
+        btnPulse.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
         btnPulse.setContentDescription("Modo pulso");
         btnPulse.setOnClickListener(v -> onPulseClick());
 
         addWeightedAction(row, btnAuto, 1f, 0);
-        addWeightedAction(row, btnFullDown, 1.25f, 6);
-        addWeightedAction(row, btnPulse, 0.95f, 6);
+        addWeightedAction(row, btnFullDown, 1.25f, 5);
+        addWeightedAction(row, btnPulse, 0.95f, 5);
         return row;
     }
 
     private void addWeightedAction(LinearLayout row, Button button, float weight, int startMarginDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 54), weight);
+        int height = compactLayout
+                ? Ui.dp(this, CompactHomeLayout.ACTION_ROW_DP)
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, height, weight);
         lp.setMarginStart(Ui.dp(this, startMarginDp));
+        if (!compactLayout) {
+            button.setMinHeight(Ui.dp(this, CompactHomeLayout.MIN_TOUCH_DP));
+            button.setMinimumHeight(Ui.dp(this, CompactHomeLayout.MIN_TOUCH_DP));
+            button.setMaxLines(2);
+        }
         row.addView(button, lp);
         button.setCompoundDrawablePadding(Ui.dp(this, 4));
     }
@@ -558,26 +585,28 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
         LinearLayout section = Ui.column(this);
         section.setLayoutParams(Ui.lpMatch());
 
-        TextView title = Ui.text(this, "Posições salvas", 19f, SportUi.TEXT, true);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleLp.bottomMargin = Ui.dp(this, 8);
-        section.addView(title, titleLp);
-
         LinearLayout row = Ui.row(this);
         row.setLayoutParams(Ui.lpMatch());
-        btnMemoryOne = makeMemoryButton("Posição 1", "Memória 1", Command.MEMORY_ONE);
-        btnMemoryTwo = makeMemoryButton("Posição 2", "Memória 2", Command.MEMORY_TWO);
-        btnMemoryThree = makeMemoryButton("Posição 3", "Memória 3", Command.MEMORY_THREE);
+        btnMemoryOne = makeMemoryButton("Memória 1", "Memória 1", Command.MEMORY_ONE);
+        btnMemoryTwo = makeMemoryButton("Memória 2", "Memória 2", Command.MEMORY_TWO);
+        btnMemoryThree = makeMemoryButton("Memória 3", "Memória 3", Command.MEMORY_THREE);
         addWeightedMemory(row, btnMemoryOne, 0);
-        addWeightedMemory(row, btnMemoryTwo, 6);
-        addWeightedMemory(row, btnMemoryThree, 6);
+        addWeightedMemory(row, btnMemoryTwo, 5);
+        addWeightedMemory(row, btnMemoryThree, 5);
         section.addView(row);
 
-        tvMemoryHint = Ui.text(this, "", 11.5f, SportUi.MUTED, false);
+        tvMemoryHint = Ui.text(this, "", compactLayout ? 10.5f : 11.5f, SportUi.MUTED, false);
+        tvMemoryHint.setIncludeFontPadding(false);
+        if (compactLayout) {
+            tvMemoryHint.setSingleLine(true);
+            tvMemoryHint.setEllipsize(TextUtils.TruncateAt.END);
+        } else {
+            tvMemoryHint.setMaxLines(3);
+        }
         LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintLp.topMargin = Ui.dp(this, 8);
+        hintLp.topMargin = Ui.dp(this,
+                compactLayout ? CompactHomeLayout.MEMORY_HINT_MARGIN_TOP_DP : 6);
         section.addView(tvMemoryHint, hintLp);
         return section;
     }
@@ -585,8 +614,8 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
     private Button makeMemoryButton(String label, String description, final Command command) {
         Button button = SportUi.newButton(this);
         button.setText(label);
-        button.setTextSize(14f);
-        button.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+        button.setTextSize(compactLayout ? 13.5f : 14f);
+        button.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
         button.setContentDescription(description);
         button.setTag(command);
         button.setOnClickListener(v -> onMemoryClick(command));
@@ -595,8 +624,16 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
     }
 
     private void addWeightedMemory(LinearLayout row, Button button, int startMarginDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f);
+        int height = compactLayout
+                ? Ui.dp(this, CompactHomeLayout.MEMORY_ROW_DP)
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, height, 1f);
         lp.setMarginStart(Ui.dp(this, startMarginDp));
+        if (!compactLayout) {
+            button.setMinHeight(Ui.dp(this, CompactHomeLayout.MIN_TOUCH_DP));
+            button.setMinimumHeight(Ui.dp(this, CompactHomeLayout.MIN_TOUCH_DP));
+            button.setMaxLines(2);
+        }
         row.addView(button, lp);
     }
 
@@ -702,78 +739,88 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
     }
 
     private void refreshStatusUi() {
-        if (tvStatePill == null || ble == null) return;
+        if (btnConnect == null || btnDisconnect == null || ble == null) return;
         ConnectionState state = ble.getState();
         boolean missingPermissions = !ble.hasRequiredPermissions(this);
         boolean bluetoothOff = !missingPermissions && state != ConnectionState.READY && !ble.isBluetoothEnabled();
 
         String label;
+        String action;
         int tone;
         if (missingPermissions) {
             label = "Sem permissão";
+            action = "Permitir";
             tone = SportUi.DANGER;
         } else if (bluetoothOff) {
             label = "Bluetooth desligado";
+            action = "Reconectar";
             tone = SportUi.DANGER;
         } else {
             switch (state) {
                 case READY:
                     label = "Conectado";
+                    action = "Desconectar";
                     tone = SportUi.GREEN;
                     break;
                 case SCANNING:
                     label = "Escaneando";
+                    action = "Conectando…";
                     tone = SportUi.YELLOW;
                     break;
                 case CONNECTING:
                 case DISCOVERING:
                     label = "Conectando";
+                    action = "";
                     tone = SportUi.YELLOW;
                     break;
                 case ERROR:
                     label = "Erro";
+                    action = "Reconectar";
                     tone = SportUi.DANGER;
                     break;
                 case BLUETOOTH_OFF:
                     label = "Bluetooth desligado";
+                    action = "Reconectar";
                     tone = SportUi.DANGER;
                     break;
                 case DISCONNECTED:
                 default:
                     label = "Desconectado";
+                    action = "Reconectar";
                     tone = 0;
                     break;
             }
         }
 
-        tvStatePill.setText("● " + label);
-        if (tone == 0) {
-            tvStatePill.setTextColor(SportUi.MUTED);
-            tvStatePill.setBackground(SportUi.pillBackground(SportUi.MUTED));
-        } else {
-            tvStatePill.setTextColor(tone);
-            tvStatePill.setBackground(SportUi.pillBackground(tone));
-        }
+        String text = action.isEmpty()
+                ? "● " + label + "…"
+                : "● " + label + " · " + action;
+        boolean connecting = !missingPermissions && (state == ConnectionState.CONNECTING
+                || state == ConnectionState.DISCOVERING
+                || state == ConnectionState.SCANNING);
 
-        if (state == ConnectionState.READY) {
+        if (state == ConnectionState.READY && !missingPermissions) {
             btnConnect.setVisibility(View.GONE);
             btnDisconnect.setVisibility(View.VISIBLE);
+            btnDisconnect.setEnabled(true);
+            btnDisconnect.setText(text);
+            btnDisconnect.setContentDescription(label + ". Toque para desconectar do módulo ABC Car.");
+            styleStatusButton(btnDisconnect, tone);
         } else {
             btnDisconnect.setVisibility(View.GONE);
             btnConnect.setVisibility(View.VISIBLE);
+            btnConnect.setEnabled(missingPermissions || !connecting);
+            btnConnect.setText(text);
+            String description;
             if (missingPermissions) {
-                btnConnect.setEnabled(true);
-                btnConnect.setText("Permitir");
-            } else if (state == ConnectionState.CONNECTING
-                    || state == ConnectionState.DISCOVERING
-                    || state == ConnectionState.SCANNING) {
-                btnConnect.setText("Conectando…");
-                btnConnect.setEnabled(false);
+                description = label + ". Toque para permitir o acesso Bluetooth.";
+            } else if (connecting) {
+                description = label + ". Aguarde a conexão com o módulo ABC Car.";
             } else {
-                btnConnect.setEnabled(true);
-                btnConnect.setText((state == ConnectionState.ERROR || state == ConnectionState.BLUETOOTH_OFF)
-                        ? "Reconectar" : "Conectar");
+                description = label + ". Toque para reconectar ao módulo ABC Car.";
             }
+            btnConnect.setContentDescription(description);
+            styleStatusButton(btnConnect, tone);
         }
     }
 
