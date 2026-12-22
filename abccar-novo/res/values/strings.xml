@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ABC Car+</string>
+    <string name="widget_description">Atalhos: Memória 1, Memória 2, Memória 3 e Descer tudo</string>
+
+    <string name="voice_activity_label">ABC Car+ Comando de Voz</string>
+    <string name="voice_app_description">Controla as memórias e a descida total do módulo ABC Car+ por voz, somente com o celular já conectado.</string>
+
+    <string name="voice_open_app">Abrir ABC Car+</string>
+    <string name="voice_close">Fechar</string>
+    <string name="voice_sending">Enviando comando…</string>
+    <string name="voice_not_connected">Sem conexão com o módulo ABC Car. Abra o ABC Car+ e conecte ao módulo primeiro. Nenhum comando foi enviado.</string>
+    <string name="voice_unknown">Comando de voz não reconhecido. Use memória 1, memória 2, memória 3 ou descer tudo.</string>
+    <string name="voice_cancelled">Comando cancelado.</string>
+
+    <string name="shortcut_memory_one_short">Memória 1</string>
+    <string name="shortcut_memory_one_long">Acionar Memória 1 no ABC Car+</string>
+    <string name="shortcut_memory_two_short">Memória 2</string>
+    <string name="shortcut_memory_two_long">Acionar Memória 2 no ABC Car+</string>
+    <string name="shortcut_memory_three_short">Memória 3</string>
+    <string name="shortcut_memory_three_long">Acionar Memória 3 no ABC Car+</string>
+    <string name="shortcut_full_down_short">Descer tudo</string>
+    <string name="shortcut_full_down_long">Descer tudo no ABC Car+ (pede confirmação)</string>
+
+    <string-array name="voice_feature_memory_one">
+        <item>memória 1</item>
+        <item>memoria 1</item>
+        <item>memória um</item>
+        <item>memoria um</item>
+        <item>memória número 1</item>
+        <item>acionar memória 1</item>
+        <item>acionar memoria 1</item>
+        <item>chamar memória 1</item>
+        <item>usar memória 1</item>
+        <item>memory 1</item>
+    </string-array>
+
+    <string-array name="voice_feature_memory_two">
+        <item>memória 2</item>
+        <item>memoria 2</item>
+        <item>memória dois</item>
+        <item>memoria dois</item>
+        <item>memória número 2</item>
+        <item>acionar memória 2</item>
+        <item>acionar memoria 2</item>
+        <item>chamar memória 2</item>
+        <item>usar memória 2</item>
+        <item>memory 2</item>
+    </string-array>
+
+    <string-array name="voice_feature_memory_three">
+        <item>memória 3</item>
+        <item>memoria 3</item>
+        <item>memória três</item>
+        <item>memoria tres</item>
+        <item>memória número 3</item>
+        <item>acionar memória 3</item>
+        <item>acionar memoria 3</item>
+        <item>chamar memória 3</item>
+        <item>usar memória 3</item>
+        <item>memory 3</item>
+    </string-array>
+
+    <string-array name="voice_feature_full_down">
+        <item>descer tudo</item>
+        <item>tudo baixo</item>
+        <item>descer todos os cantos</item>
+        <item>baixar tudo</item>
+        <item>full down</item>
+    </string-array>
+</resources>

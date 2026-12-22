@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="displayDescription" format="reference|string" />
+    <attr name="instructions" format="string" />
+    <declare-styleable name="AppFunctionAppMetadata">
+        <attr name="instructions" />
+        <attr name="displayDescription" />
+    </declare-styleable>
+</resources>

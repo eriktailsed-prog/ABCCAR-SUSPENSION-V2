@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="O ABC Car+ controla as memórias e a descida total de um módulo de suspensão a ar veicular chamado ABC Car. Use consultarStatus para ler o estado da conexão e das preferências. Use acionarMemoria(numero) somente quando o usuário pedir explicitamente para acionar a memória 1, 2 ou 3; o celular já precisa estar conectado ao módulo, e o app nunca conecta sozinho ao módulo. Use descerTudo(confirmar=true) somente quando o usuário pedir explicitamente para descer tudo e confirmar a ação; nunca chame descerTudo por iniciativa própria. Se o módulo não estiver conectado, informe que é necessário abrir o ABC Car+ e conectar ao módulo antes de tentar novamente. Nunca invente comandos de movimento além dessas funções."
+    appfn:displayDescription="@string/voice_app_description" />

@@ -1,0 +1,64 @@
+package br.eriktails.abccar.watch;
+
+import java.nio.charset.StandardCharsets;
+
+import br.eriktails.abccar.watch.core.Command;
+
+/** Text messages exchanged with the phone app over the Wear OS Data Layer. */
+public final class WatchRelayProtocol {
+
+    public static final String PATH_COMMAND = "/abccar/command";
+    public static final String PATH_RESULT = "/abccar/result";
+    public static final String PATH_STATUS = "/abccar/status";
+    public static final String PATH_STATUS_REQUEST = "/abccar/status_request";
+
+    public static final String RESULT_OK = "OK";
+    public static final String RESULT_ERROR = "ERR";
+
+    private static final String SEP = "|";
+    private static final int MAX_ID_LENGTH = 80;
+    private static final int MAX_MESSAGE_LENGTH = 180;
+
+    private WatchRelayProtocol() {
+    }
+
+    public static byte[] encodeCommand(String requestId, Command command) {
+        String id = sanitizeId(requestId);
+        if (id.isEmpty() || !WatchConfig.isSupportedCommand(command)) return null;
+        return (id + SEP + command.name()).getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** Returns {requestId, OK|ERR, message} or null when malformed. */
+    public static String[] decodeResult(byte[] data) {
+        if (data == null || data.length == 0 || data.length > 512) return null;
+        String text = new String(data, StandardCharsets.UTF_8);
+        int first = text.indexOf('|');
+        if (first <= 0) return null;
+        int second = text.indexOf('|', first + 1);
+        if (second < 0) return null;
+        String id = sanitizeId(text.substring(0, first));
+        String status = text.substring(first + 1, second).trim();
+        String msg = text.substring(second + 1).trim();
+        if (id.isEmpty()) return null;
+        if (!RESULT_OK.equals(status) && !RESULT_ERROR.equals(status)) return null;
+        return new String[]{id, status, msg};
+    }
+
+    public static byte[] encodeStatusRequest() {
+        return new byte[0];
+    }
+
+    public static String decodeStatus(byte[] data) {
+        if (data == null || data.length == 0 || data.length > 64) return null;
+        String state = new String(data, StandardCharsets.UTF_8).trim().toUpperCase(java.util.Locale.US);
+        if (state.isEmpty()) return null;
+        return state;
+    }
+
+    private static String sanitizeId(String raw) {
+        if (raw == null) return "";
+        String id = raw.replace("|", "").trim();
+        if (id.length() > MAX_ID_LENGTH) id = id.substring(0, MAX_ID_LENGTH);
+        return id;
+    }
+}

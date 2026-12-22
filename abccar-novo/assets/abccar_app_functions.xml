@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<appfunctions>
+    <appfunction>
+        <id>br.eriktails.abccar.voice.AbcCarAppFunctionService#consultarStatus</id>
+        <enabledByDefault>true</enabledByDefault>
+        <description>Consulta o estado atual do ABC Car+ sem enviar nenhum comando de movimento. Retorna se o celular está conectado e pronto para falar com o módulo do veículo, o tipo de controle configurado, a memória atualmente selecionada e os estados de ajuste automático e modo pulso.</description>
+        <response>
+            <id>unused</id>
+            <valueType>
+                <id>unused</id>
+                <isNullable>false</isNullable>
+                <type>8</type>
+            </valueType>
+            <description>Resumo em texto do estado da conexão e das preferências do ABC Car+.</description>
+        </response>
+        <functionId>br.eriktails.abccar.voice.AbcCarAppFunctionService#consultarStatus</functionId>
+    </appfunction>
+
+    <appfunction>
+        <id>br.eriktails.abccar.voice.AbcCarAppFunctionService#acionarMemoria</id>
+        <enabledByDefault>true</enabledByDefault>
+        <description>Aciona uma das memórias de posição do módulo ABC Car, somente se o celular já estiver conectado e pronto. Envia um único comando correspondente à memória escolhida; não conecta ao módulo e não move o veículo se a conexão não estiver ativa. Use apenas quando o usuário pedir explicitamente para acionar a memória 1, 2 ou 3.</description>
+        <parameters>
+            <dataTypeMetadata>
+                <id>unused</id>
+                <isNullable>false</isNullable>
+                <type>7</type>
+            </dataTypeMetadata>
+            <id>unused</id>
+            <isRequired>true</isRequired>
+            <name>numero</name>
+            <description>Número da memória a acionar: 1, 2 ou 3.</description>
+        </parameters>
+        <response>
+            <id>unused</id>
+            <valueType>
+                <id>unused</id>
+                <isNullable>false</isNullable>
+                <type>8</type>
+            </valueType>
+            <description>Resultado da operação em texto: comando enviado ou motivo do erro.</description>
+        </response>
+        <functionId>br.eriktails.abccar.voice.AbcCarAppFunctionService#acionarMemoria</functionId>
+    </appfunction>
+
+    <appfunction>
+        <id>br.eriktails.abccar.voice.AbcCarAppFunctionService#descerTudo</id>
+        <enabledByDefault>true</enabledByDefault>
+        <description>Aciona a descida total do módulo ABC Car, somente se o celular já estiver conectado e pronto e se o usuário confirmar explicitamente a ação perigosa. Envia um único comando de descer tudo; não repete enquanto segura e não conecta ao módulo. Nunca use sem pedido explícito do usuário para descer tudo.</description>
+        <parameters>
+            <dataTypeMetadata>
+                <id>unused</id>
+                <isNullable>false</isNullable>
+                <type>1</type>
+            </dataTypeMetadata>
+            <id>unused</id>
+            <isRequired>true</isRequired>
+            <name>confirmar</name>
+            <description>Deve ser true somente quando o usuário confirmou explicitamente que deseja descer tudo. Se for false ou ausente, o comando é recusado.</description>
+        </parameters>
+        <response>
+            <id>unused</id>
+            <valueType>
+                <id>unused</id>
+                <isNullable>false</isNullable>
+                <type>8</type>
+            </valueType>
+            <description>Resultado da operação em texto: comando enviado ou motivo do erro.</description>
+        </response>
+        <functionId>br.eriktails.abccar.voice.AbcCarAppFunctionService#descerTudo</functionId>
+    </appfunction>
+</appfunctions>

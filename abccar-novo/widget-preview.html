@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>ABC Car+ — Preview do Widget (2 colunas)</title>
+<style>
+  :root {
+    --bg:#0e1420; --surface:#172232; --surface-alt:#213148; --pressed:#2c4160;
+    --stroke:#2e425e; --text:#f2f6fc; --danger:#ff5c5c; --danger-bg:#4a1f26; --danger-pressed:#632b35;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 30% 20%, #1a2434 0%, #0a0f18 60%);
+    font-family: "Roboto", "Segoe UI", Arial, sans-serif; color: #c7d2e2;
+  }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 26px; padding: 40px; }
+  .caption { font-size: 13px; color: #8fa0b8; text-align: center; line-height: 1.5; }
+  /* Widget 2 colunas: 110x110dp, rendered at 2.4x CSS px for viewing */
+  .widget {
+    width: 264px; height: 264px; padding: 19.2px; border-radius: 43.2px;
+    background: var(--surface); border: 2.4px solid var(--stroke);
+    display: flex; flex-direction: column; gap: 14.4px;
+    box-shadow: 0 18px 40px rgba(0,0,0,.45);
+  }
+  .row { display: flex; gap: 9.6px; flex: 1; min-height: 0; }
+  .btn {
+    flex: 1; border-radius: 28.8px; background: var(--surface-alt); color: var(--text);
+    font-weight: 700; font-size: 43.2px; display: flex; align-items: center; justify-content: center;
+  }
+  .down {
+    flex: 1; min-height: 0; border-radius: 28.8px; background: var(--danger-bg); color: var(--danger);
+    font-weight: 700; font-size: 33.6px; display: flex; align-items: center; justify-content: center;
+  }
+  .grid {
+    display: grid; grid-template-columns: repeat(2, 132px); grid-template-rows: repeat(2, 132px);
+    gap: 14px; padding: 10px; border: 1px dashed #33445c; border-radius: 14px;
+    background: rgba(14,20,32,.55);
+  }
+  .cell { border-radius: 14px; background: rgba(33,49,72,.35); border: 1px solid rgba(46,66,94,.5); }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="widget" role="img" aria-label="Widget ABC Car+ com 1, 2, 3 e Descer tudo">
+      <div class="row">
+        <div class="btn">1</div>
+        <div class="btn">2</div>
+        <div class="btn">3</div>
+      </div>
+      <div class="down">Descer tudo</div>
+    </div>
+    <div class="caption">
+      Preview aproximado do widget (110 × 110 dp, 2 × 2 células)<br>
+      Cores e proporções iguais às do layout <code>res/layout/widget_abccar.xml</code>
+    </div>
+    <div class="grid" aria-hidden="true">
+      <div class="cell"></div><div class="cell"></div>
+      <div class="cell"></div><div class="cell"></div>
+    </div>
+  </div>
+</body>
+</html>
