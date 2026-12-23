@@ -62,6 +62,11 @@ public final class WatchCommandRunner {
             if (callback != null) callback.onFailed("Comando inválido.");
             return;
         }
+        if (!WatchState.STATE_READY.equals(WatchState.getRelayState(context))) {
+            // No command is sent or queued until the phone explicitly confirmed READY.
+            if (callback != null) callback.onFailed("Sem conexão");
+            return;
+        }
         Context app = context.getApplicationContext();
         // fullDownBurst is handled on the phone side (same 11 writes / 200 ms burst);
         // the parameter is kept so existing callers do not need to change.

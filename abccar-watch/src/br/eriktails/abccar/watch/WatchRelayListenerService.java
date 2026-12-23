@@ -2,6 +2,8 @@ package br.eriktails.abccar.watch;
 
 import android.content.Intent;
 
+import androidx.wear.tiles.TileService;
+
 import com.google.android.gms.wearable.MessageEvent;
 import com.google.android.gms.wearable.WearableListenerService;
 
@@ -19,11 +21,18 @@ public class WatchRelayListenerService extends WearableListenerService {
             if (WatchRelayProtocol.PATH_STATUS.equals(event.getPath())) {
                 String state = WatchRelayProtocol.decodeStatus(event.getData());
                 if (state == null) return;
-                WatchState.setRelayState(this, state);
+                // Ignore identical pushes: avoids wakeups/broadcasts when the phone repeats state.
+                if (!WatchState.setRelayState(this, state)) return;
                 Diag.i(this, "WATCH", "estado do celular=" + state);
                 Intent changed = new Intent(ACTION_STATE_CHANGED);
                 changed.setPackage(getPackageName());
                 sendBroadcast(changed);
+                if (WatchSessionClient.isActive(this, WatchSessionClient.CLIENT_TILE)) {
+                    try {
+                        TileService.getUpdater(this).requestUpdate(WatchTileService.class);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
             }
         } catch (RuntimeException e) {
             Diag.e(this, "WATCH", "erro ao receber estado do celular", e);

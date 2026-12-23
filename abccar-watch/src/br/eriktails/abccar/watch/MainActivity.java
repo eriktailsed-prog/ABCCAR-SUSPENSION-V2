@@ -43,6 +43,16 @@ public class MainActivity extends Activity {
     }
 
     private void trigger(Command command) {
+        String relayState = WatchState.getRelayState(this);
+        if (!WatchSessionClient.isActive(this, WatchSessionClient.CLIENT_APP)
+                || !WatchState.STATE_READY.equals(relayState)) {
+            // Never send/queue a movement command before the phone confirms READY.
+            String message = WatchState.STATE_CONNECTING.equals(relayState)
+                    ? "Conectando… aguarde" : "Sem conexão com o celular";
+            int color = WatchState.STATE_CONNECTING.equals(relayState) ? AMBER : DANGER;
+            setFeedback(message, color);
+            return;
+        }
         final int token = ++feedbackToken;
         String label = WatchConfig.label(command);
         final String sending = command == Command.FULL_DOWN
@@ -93,18 +103,21 @@ public class MainActivity extends Activity {
                     Context.RECEIVER_NOT_EXPORTED);
             stateReceiverRegistered = true;
         }
+        WatchSessionClient.acquire(getApplicationContext(), WatchSessionClient.CLIENT_APP);
+        updateStatusUi();
+        setFeedback(WatchState.getFeedback(this), WatchState.getFeedbackColor(this));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         updateStatusUi();
-        WatchRelayClient.requestStatus(this);
     }
 
     @Override
     protected void onStop() {
         super.onStop();
+        WatchSessionClient.release(getApplicationContext(), WatchSessionClient.CLIENT_APP);
         if (stateReceiverRegistered) {
             try {
                 unregisterReceiver(stateReceiver);
@@ -112,6 +125,12 @@ public class MainActivity extends Activity {
             }
             stateReceiverRegistered = false;
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        WatchSessionClient.release(getApplicationContext(), WatchSessionClient.CLIENT_APP);
+        super.onDestroy();
     }
 
     private void updateStatusUi() {

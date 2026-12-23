@@ -16,6 +16,7 @@ import br.eriktails.abccar.core.Command;
 import br.eriktails.abccar.core.Diag;
 import br.eriktails.abccar.core.Prefs;
 import br.eriktails.abccar.core.Protocol;
+import br.eriktails.abccar.relay.RelaySessionManager;
 
 /**
  * Executes one widget command in the background. If the module is not
@@ -240,6 +241,7 @@ public class WidgetCommandReceiver extends BroadcastReceiver {
                 pending.finish();
             } catch (RuntimeException ignored) {
             }
+            RelaySessionManager.releaseTransientConnectionIfIdle(app);
         }
     }
 }

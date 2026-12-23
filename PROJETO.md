@@ -12,12 +12,13 @@ New-Item -ItemType Directory -Path $out | Out-Null
 javac -encoding UTF-8 -d $out -sourcepath "abccar-novo/src;abccar-watch/src" `
   abccar-novo/test/ProtocolTest.java `
   abccar-novo/test/RedesignOfflineTest.java `
+  abccar-novo/test/OnDemandRelayOfflineTest.java `
   abccar-watch/test/WatchScreenOfflineTest.java
 if ($LASTEXITCODE) { throw "Falha de compilação dos testes" }
-foreach ($test in "ProtocolTest", "RedesignOfflineTest", "WatchScreenOfflineTest") {
+foreach ($test in "ProtocolTest", "RedesignOfflineTest", "OnDemandRelayOfflineTest", "WatchScreenOfflineTest") {
   java -cp $out $test
   if ($LASTEXITCODE) { throw "Falha em $test" }
 }
 ```
 
-Os testes não conectam relógio, celular ou veículo. Para build nativo é necessário o Android SDK e as dependências Wear OS correspondentes; a configuração de build e assinatura ainda precisa ser empacotada separadamente.
+Os testes não conectam relógio, celular ou veículo. O relógio usa uma sessão sob demanda com lease renovado apenas enquanto o app ou o tile está visível; Android e Wear OS devem ser atualizados juntos porque o protocolo de sessão é novo. Para build nativo é necessário o Android SDK e as dependências Wear OS correspondentes; a configuração de build e assinatura ainda precisa ser empacotada separadamente.

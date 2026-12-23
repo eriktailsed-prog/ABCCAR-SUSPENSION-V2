@@ -221,6 +221,7 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
         super.onResume();
         applyKeepScreenOn();
         resumed = true;
+        RelayService.clearSuppressReconnect();
         suppressAutoReconnect = false;
         autoReconnectAttempts = 0;
         cancelAutoReconnect();
@@ -247,10 +248,6 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
             }
         }
         refreshStatusUi();
-        if (ble.isReady()) {
-            RelayService.start(this);
-            ensureRelayNotificationPermission();
-        }
 
         if (pendingSyncToast) {
             pendingSyncToast = false;
@@ -901,6 +898,7 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
     }
 
     private void connectNow() {
+        RelayService.clearSuppressReconnect();
         suppressAutoReconnect = false;
         autoReconnectAttempts = 0;
         cancelAutoReconnect();
@@ -1486,7 +1484,6 @@ public class MainActivity extends BaseActivity implements BleManager.Listener {
             if (state == ConnectionState.READY) {
                 autoReconnectAttempts = 0;
                 cancelAutoReconnect();
-                RelayService.start(MainActivity.this);
                 ensureRelayNotificationPermission();
                 if (previous != ConnectionState.READY) {
                     toast("Conectado ao módulo ABC Car.");

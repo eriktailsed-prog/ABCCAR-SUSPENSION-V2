@@ -22,39 +22,50 @@ import br.eriktails.abccar.core.Prefs;
 import br.eriktails.abccar.ui.MainActivity;
 
 /**
- * Foreground service that keeps the BLE connection to the module alive while
- * the phone app is in the background, so the watch can use the phone as a relay.
- * It only connects/reconnects GATT; it never sends movement commands by itself.
+ * Foreground relay service used ONLY while the watch app or tile holds an
+ * on-demand session. It reconnects with bounded exponential backoff, sends
+ * only deduplicated status changes and stops promptly when the last lease ends.
+ * It never writes movement commands.
  */
 public class RelayService extends Service implements BleManager.Listener {
 
     public static final String ACTION_DISCONNECT = "br.eriktails.abccar.relay.ACTION_DISCONNECT";
     private static final String CHANNEL_ID = "abccar_relay";
     private static final int NOTIFICATION_ID = 4201;
-    private static final long RECONNECT_DELAY_MS = 3000L;
 
     private static volatile boolean running;
     private static volatile boolean suppressAutoReconnect;
+    private static volatile RelayService instance;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final RelayRetryPolicy retryPolicy = new RelayRetryPolicy();
     private BleManager ble;
     private Prefs prefs;
     private Runnable reconnectRunnable;
+    private int retryAttempt;
+    private boolean retriesExhausted;
     private boolean foregroundStarted;
+    private boolean serviceStartFailed;
+    private String lastNotificationText;
 
     public static boolean isRunning() {
         return running;
     }
 
-    /** True after the user explicitly disconnected; MainActivity must not auto-reconnect then. */
+    /** True after the user explicitly disconnected; nothing may auto-reconnect then. */
     public static boolean isSuppressingReconnect() {
         return suppressAutoReconnect;
     }
 
-    public static void start(Context context) {
-        if (context == null) return;
-        Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+    /** Called when the user explicitly returns to the app or presses reconnect. */
+    public static void clearSuppressReconnect() {
         suppressAutoReconnect = false;
+    }
+
+    /** Starts the foreground relay service. Does not clear explicit-disconnect suppression. */
+    public static boolean start(Context context) {
+        if (context == null) return false;
+        Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         try {
             Intent intent = new Intent(app, RelayService.class);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -62,16 +73,49 @@ public class RelayService extends Service implements BleManager.Listener {
             } else {
                 app.startService(intent);
             }
+            return true;
         } catch (RuntimeException e) {
-            Diag.w(app, "RELAY", "não foi possível iniciar serviço: " + e.getClass().getSimpleName());
+            Diag.w(app, "RELAY", "n\u00e3o foi poss\u00edvel iniciar servi\u00e7o: " + e.getClass().getSimpleName());
+            return false;
         }
     }
 
-    /** Stops the relay service and disconnects BLE without scheduling auto-reconnect. */
+    /** Requests an immediate sync/retry-budget reset if the service is already running. */
+    public static boolean requestSync(Context context) {
+        RelayService svc = instance;
+        if (svc != null && running) {
+            svc.handler.post(svc::handleSyncRequest);
+            return true;
+        }
+        return start(context);
+    }
+
+    /** Stops the service without touching the BLE connection (foreground app owns it). */
+    public static void stopWithoutDisconnect(Context context) {
+        if (context == null) return;
+        Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        RelayService svc = instance;
+        if (svc != null) {
+            svc.cancelReconnect();
+            svc.stopForegroundCompat();
+        }
+        try {
+            app.stopService(new Intent(app, RelayService.class));
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** Stops the relay service, clears watch leases and disconnects BLE without auto-reconnect. */
     public static void stopAndDisconnect(Context context) {
         if (context == null) return;
         Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         suppressAutoReconnect = true;
+        RelaySessionManager.onExplicitDisconnect(app);
+        RelayService svc = instance;
+        if (svc != null) {
+            svc.cancelReconnect();
+            svc.stopForegroundCompat();
+        }
         try {
             app.stopService(new Intent(app, RelayService.class));
         } catch (RuntimeException ignored) {
@@ -85,28 +129,65 @@ public class RelayService extends Service implements BleManager.Listener {
     @Override
     public void onCreate() {
         super.onCreate();
+        instance = this;
         running = true;
         ble = BleManager.getInstance(this);
         prefs = Prefs.get(this);
         ble.addListener(this);
         createNotificationChannel();
-        Diag.i(this, "RELAY", "serviço de retransmissão criado");
+        Diag.i(this, "RELAY", "servi\u00e7o de retransmiss\u00e3o criado (sob demanda)");
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_DISCONNECT.equals(intent.getAction())) {
             suppressAutoReconnect = true;
+            RelaySessionManager.onExplicitDisconnect(this);
             cancelReconnect();
             if (ble != null) ble.disconnect();
             stopForegroundCompat();
             stopSelf();
             return START_NOT_STICKY;
         }
-        ensureForeground();
+        if (!RelaySessionManager.hasWatchDemand() || suppressAutoReconnect || serviceStartFailed) {
+            cancelReconnect();
+            stopForegroundCompat();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!ensureForeground()) {
+            serviceStartFailed = true;
+            RelaySessionManager.onServiceStartFailed(this);
+            stopForegroundCompat();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        resetRetryState();
         ensureConnected();
-        RelayMessenger.broadcastStatus(this);
-        return START_STICKY;
+        syncStatus();
+        updateNotification();
+        return START_NOT_STICKY;
+    }
+
+    private void handleSyncRequest() {
+        if (!running) return;
+        if (!RelaySessionManager.hasWatchDemand() || suppressAutoReconnect || serviceStartFailed) {
+            cancelReconnect();
+            stopForegroundCompat();
+            stopSelf();
+            return;
+        }
+        if (!foregroundStarted && !ensureForeground()) {
+            serviceStartFailed = true;
+            RelaySessionManager.onServiceStartFailed(this);
+            stopForegroundCompat();
+            stopSelf();
+            return;
+        }
+        resetRetryState();
+        ensureConnected();
+        syncStatus();
+        updateNotification();
     }
 
     @Override
@@ -114,10 +195,13 @@ public class RelayService extends Service implements BleManager.Listener {
         cancelReconnect();
         running = false;
         foregroundStarted = false;
+        lastNotificationText = null;
         if (ble != null) {
             ble.removeListener(this);
         }
-        Diag.i(this, "RELAY", "serviço de retransmissão encerrado");
+        handler.removeCallbacksAndMessages(null);
+        if (instance == this) instance = null;
+        Diag.i(this, "RELAY", "servi\u00e7o de retransmiss\u00e3o encerrado");
         super.onDestroy();
     }
 
@@ -130,16 +214,30 @@ public class RelayService extends Service implements BleManager.Listener {
     // Connection maintenance (never writes commands)
     // ---------------------------------------------------------------------------------------------
 
+    private void resetRetryState() {
+        cancelReconnect();
+        retryAttempt = 0;
+        retriesExhausted = false;
+    }
+
     private void ensureConnected() {
         if (ble == null || prefs == null) return;
+        if (!running || suppressAutoReconnect || serviceStartFailed) return;
+        if (!RelaySessionManager.hasWatchDemand()) {
+            cancelReconnect();
+            return;
+        }
         String address = prefs.getDeviceAddress();
         if (address == null || address.trim().isEmpty()) {
             updateNotification();
             return;
         }
-        if (!ble.hasRequiredPermissions(this) || !ble.isBluetoothEnabled()) {
-            updateNotification();
-            scheduleReconnect();
+        if (!ble.hasRequiredPermissions(this)) {
+            cancelReconnect();
+            return;
+        }
+        if (!ble.isBluetoothEnabled()) {
+            handleConnectionFailure(ConnectionState.BLUETOOTH_OFF);
             return;
         }
         ConnectionState state = ble.getState();
@@ -147,37 +245,55 @@ public class RelayService extends Service implements BleManager.Listener {
                 && state != ConnectionState.CONNECTING
                 && state != ConnectionState.DISCOVERING
                 && state != ConnectionState.SCANNING) {
-            Diag.i(this, "RELAY", "mantendo conexão em segundo plano; conectando ao módulo salvo");
+            Diag.i(this, "RELAY", "sess\u00e3o ativa: conectando ao m\u00f3dulo salvo");
             try {
                 ble.connect(this, address.trim());
             } catch (RuntimeException e) {
-                Diag.w(this, "RELAY", "falha ao conectar em segundo plano: " + e.getClass().getSimpleName());
+                Diag.w(this, "RELAY", "falha ao conectar em sess\u00e3o: " + e.getClass().getSimpleName());
+                handleConnectionFailure(ConnectionState.ERROR);
             }
-            updateNotification();
         }
     }
 
-    private void scheduleReconnect() {
-        if (suppressAutoReconnect || reconnectRunnable != null) return;
-        if (prefs == null) return;
-        String address = prefs.getDeviceAddress();
-        if (address == null || address.trim().isEmpty()) return;
+    private void handleConnectionFailure(ConnectionState state) {
+        if (!running || suppressAutoReconnect || serviceStartFailed) {
+            cancelReconnect();
+            return;
+        }
+        if (!RelaySessionManager.hasWatchDemand()) {
+            cancelReconnect();
+            return;
+        }
+        if (ble != null && !ble.hasRequiredPermissions(this)) {
+            cancelReconnect();
+            return;
+        }
+        if (reconnectRunnable != null) return;
+        long delay = retryPolicy.delayForAttempt(retryAttempt);
+        if (delay < 0L) {
+            retriesExhausted = true;
+            return;
+        }
+        retryAttempt++;
+        Diag.i(this, "RELAY", "nova tentativa " + retryAttempt + "/" + retryPolicy.maxAttempts()
+                + " em " + delay + "ms");
         reconnectRunnable = new Runnable() {
             @Override
             public void run() {
                 reconnectRunnable = null;
-                if (suppressAutoReconnect) return;
-                ensureConnected();
-                ConnectionState state = ble != null ? ble.getState() : ConnectionState.DISCONNECTED;
-                if (state != ConnectionState.READY
-                        && state != ConnectionState.CONNECTING
-                        && state != ConnectionState.DISCOVERING
-                        && state != ConnectionState.SCANNING) {
-                    scheduleReconnect();
+                if (!running || suppressAutoReconnect || serviceStartFailed) return;
+                if (!RelaySessionManager.hasWatchDemand()) {
+                    cancelReconnect();
+                    stopForegroundCompat();
+                    stopSelf();
+                    return;
                 }
+                ensureConnected();
+                syncStatus();
+                updateNotification();
             }
         };
-        handler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS);
+        handler.postDelayed(reconnectRunnable, delay);
     }
 
     private void cancelReconnect() {
@@ -187,25 +303,42 @@ public class RelayService extends Service implements BleManager.Listener {
         }
     }
 
+    private void syncStatus() {
+        if (!running || ble == null) return;
+        if (!RelaySessionManager.hasWatchDemand()) return;
+        String raw = RelayState.current(this);
+        String effective = RelayStatusCoalescer.effectiveState(
+                raw,
+                true,
+                reconnectRunnable != null,
+                retriesExhausted);
+        RelayMessenger.publishStatus(this, effective);
+    }
+
     @Override
     public void onStateChanged(ConnectionState state, String message) {
         handler.post(() -> {
-            if (state == null) return;
+            if (!running || state == null) return;
+            if (!RelaySessionManager.hasWatchDemand() || suppressAutoReconnect || serviceStartFailed) {
+                cancelReconnect();
+                return;
+            }
             if (state == ConnectionState.READY) {
+                cancelReconnect();
+                retryAttempt = 0;
+                retriesExhausted = false;
+            } else if (state == ConnectionState.CONNECTING
+                    || state == ConnectionState.DISCOVERING
+                    || state == ConnectionState.SCANNING) {
+                // A connection is already in flight; no extra retry timer is needed.
                 cancelReconnect();
             } else if (state == ConnectionState.ERROR
                     || state == ConnectionState.DISCONNECTED
                     || state == ConnectionState.BLUETOOTH_OFF) {
-                if (!suppressAutoReconnect) {
-                    scheduleReconnect();
-                }
-            } else if (state == ConnectionState.CONNECTING
-                    || state == ConnectionState.DISCOVERING
-                    || state == ConnectionState.SCANNING) {
-                cancelReconnect();
+                handleConnectionFailure(state);
             }
             updateNotification();
-            RelayMessenger.broadcastStatus(this);
+            syncStatus();
         });
     }
 
@@ -218,13 +351,14 @@ public class RelayService extends Service implements BleManager.Listener {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm == null) return;
         NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID, "Conexão em segundo plano", NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("Mantém a conexão com o módulo ABC Car para o relógio");
+                CHANNEL_ID, "Sess\u00e3o do rel\u00f3gio", NotificationManager.IMPORTANCE_LOW);
+        channel.setDescription("Mant\u00e9m a conex\u00e3o apenas durante uma sess\u00e3o aberta no rel\u00f3gio");
         channel.setShowBadge(false);
         nm.createNotificationChannel(channel);
     }
 
-    private void ensureForeground() {
+    private boolean ensureForeground() {
+        if (foregroundStarted) return true;
         Notification notification = buildNotification();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -234,13 +368,19 @@ public class RelayService extends Service implements BleManager.Listener {
                 startForeground(NOTIFICATION_ID, notification);
             }
             foregroundStarted = true;
+            lastNotificationText = statusText();
+            return true;
         } catch (RuntimeException e) {
             Diag.w(this, "RELAY", "falha ao iniciar foreground: " + e.getClass().getSimpleName());
+            return false;
         }
     }
 
     private void updateNotification() {
         if (!foregroundStarted) return;
+        String text = statusText();
+        if (text.equals(lastNotificationText)) return;
+        lastNotificationText = text;
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm == null) return;
         try {
@@ -257,25 +397,29 @@ public class RelayService extends Service implements BleManager.Listener {
             stopForeground(true);
         }
         foregroundStarted = false;
+        lastNotificationText = null;
     }
 
     private String statusText() {
         ConnectionState state = ble != null ? ble.getState() : ConnectionState.DISCONNECTED;
         if (state == ConnectionState.READY) {
-            return "Conectado ao módulo • pronto para o relógio";
+            return "Conectado ao m\u00f3dulo \u2014 sess\u00e3o do rel\u00f3gio ativa";
         }
         if (state == ConnectionState.CONNECTING
                 || state == ConnectionState.DISCOVERING
                 || state == ConnectionState.SCANNING) {
-            return "Reconectando ao módulo…";
+            return "Conectando ao m\u00f3dulo\u2026";
         }
         if (ble != null && !ble.hasRequiredPermissions(this)) {
-            return "Permissão de Bluetooth necessária";
+            return "Permiss\u00e3o de Bluetooth necess\u00e1ria";
         }
         if (ble != null && !ble.isBluetoothEnabled()) {
             return "Bluetooth desligado";
         }
-        return "Desconectado do módulo";
+        if (retriesExhausted) {
+            return "Falha ao conectar \u2014 abra o app no rel\u00f3gio novamente";
+        }
+        return "Reconectando ao m\u00f3dulo\u2026";
     }
 
     @SuppressWarnings("deprecation")
@@ -297,7 +441,7 @@ public class RelayService extends Service implements BleManager.Listener {
             builder = new Notification.Builder(this);
         }
         builder.setSmallIcon(R.drawable.ic_stat_abccar)
-                .setContentTitle("ABC Car+ em segundo plano")
+                .setContentTitle("ABC Car+ \u2014 sess\u00e3o do rel\u00f3gio")
                 .setContentText(statusText())
                 .setStyle(new Notification.BigTextStyle().bigText(statusText()))
                 .setContentIntent(openPi)

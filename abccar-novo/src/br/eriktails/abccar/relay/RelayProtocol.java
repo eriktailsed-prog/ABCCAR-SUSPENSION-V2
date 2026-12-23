@@ -11,13 +11,20 @@ public final class RelayProtocol {
     public static final String PATH_RESULT = "/abccar/result";
     public static final String PATH_STATUS = "/abccar/status";
     public static final String PATH_STATUS_REQUEST = "/abccar/status_request";
+    public static final String PATH_SESSION = "/abccar/session";
 
     public static final String RESULT_OK = "OK";
     public static final String RESULT_ERROR = "ERR";
 
+    public static final String SESSION_START = "START";
+    public static final String SESSION_RENEW = "RENEW";
+    public static final String SESSION_END = "END";
+
     private static final String SEP = "|";
     private static final int MAX_ID_LENGTH = 80;
     private static final int MAX_MESSAGE_LENGTH = 180;
+    private static final int MAX_CLIENT_LENGTH = 40;
+    private static final int MAX_SESSION_PAYLOAD = 128;
 
     private RelayProtocol() {
     }
@@ -90,6 +97,55 @@ public final class RelayProtocol {
         String state = new String(data, StandardCharsets.UTF_8).trim().toUpperCase(java.util.Locale.US);
         if (state.isEmpty()) return null;
         return state;
+    }
+
+    /** Encodes {@code START|clientId|leaseMs}, {@code RENEW|clientId|leaseMs} or {@code END|clientId|0}. */
+    public static byte[] encodeSession(String action, String clientId, long leaseMs) {
+        String act = sanitizeSessionAction(action);
+        String client = sanitizeClientId(clientId);
+        if (act == null || client.isEmpty()) return null;
+        long lease = SESSION_END.equals(act) ? 0L : Math.max(0L, leaseMs);
+        if (!SESSION_END.equals(act) && lease <= 0L) return null;
+        return (act + SEP + client + SEP + lease).getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** Returns {action, clientId, leaseMs} or null when malformed. */
+    public static String[] decodeSession(byte[] data) {
+        if (data == null || data.length == 0 || data.length > MAX_SESSION_PAYLOAD) return null;
+        String text = new String(data, StandardCharsets.UTF_8).trim();
+        int first = text.indexOf('|');
+        if (first <= 0) return null;
+        int second = text.indexOf('|', first + 1);
+        if (second <= first + 1 || second >= text.length() - 1) return null;
+        String action = sanitizeSessionAction(text.substring(0, first));
+        String client = sanitizeClientId(text.substring(first + 1, second));
+        String leaseText = text.substring(second + 1).trim();
+        if (action == null || client.isEmpty() || leaseText.isEmpty()) return null;
+        long lease;
+        try {
+            lease = Long.parseLong(leaseText);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (lease < 0L) return null;
+        if (!SESSION_END.equals(action) && lease <= 0L) return null;
+        return new String[]{action, client, String.valueOf(lease)};
+    }
+
+    private static String sanitizeSessionAction(String raw) {
+        if (raw == null) return null;
+        String action = raw.trim().toUpperCase(java.util.Locale.US);
+        if (SESSION_START.equals(action) || SESSION_RENEW.equals(action) || SESSION_END.equals(action)) {
+            return action;
+        }
+        return null;
+    }
+
+    private static String sanitizeClientId(String raw) {
+        if (raw == null) return "";
+        String id = raw.replace("|", "").trim();
+        if (id.length() > MAX_CLIENT_LENGTH) id = id.substring(0, MAX_CLIENT_LENGTH);
+        return id;
     }
 
     private static String sanitizeId(String raw) {

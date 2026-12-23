@@ -11,13 +11,19 @@ public final class WatchRelayProtocol {
     public static final String PATH_RESULT = "/abccar/result";
     public static final String PATH_STATUS = "/abccar/status";
     public static final String PATH_STATUS_REQUEST = "/abccar/status_request";
+    public static final String PATH_SESSION = "/abccar/session";
 
     public static final String RESULT_OK = "OK";
     public static final String RESULT_ERROR = "ERR";
 
+    public static final String SESSION_START = "START";
+    public static final String SESSION_RENEW = "RENEW";
+    public static final String SESSION_END = "END";
+
     private static final String SEP = "|";
     private static final int MAX_ID_LENGTH = 80;
     private static final int MAX_MESSAGE_LENGTH = 180;
+    private static final int MAX_CLIENT_LENGTH = 40;
 
     private WatchRelayProtocol() {
     }
@@ -53,6 +59,26 @@ public final class WatchRelayProtocol {
         String state = new String(data, StandardCharsets.UTF_8).trim().toUpperCase(java.util.Locale.US);
         if (state.isEmpty()) return null;
         return state;
+    }
+
+    /** Encodes {@code START|clientId|leaseMs}, {@code RENEW|clientId|leaseMs} or {@code END|clientId|0}. */
+    public static byte[] encodeSession(String action, String clientId, long leaseMs) {
+        if (action == null || clientId == null) return null;
+        String act = action.trim().toUpperCase(java.util.Locale.US);
+        if (!SESSION_START.equals(act) && !SESSION_RENEW.equals(act) && !SESSION_END.equals(act)) {
+            return null;
+        }
+        String client = sanitizeClientId(clientId);
+        if (client.isEmpty()) return null;
+        long lease = SESSION_END.equals(act) ? 0L : Math.max(0L, leaseMs);
+        if (!SESSION_END.equals(act) && lease <= 0L) return null;
+        return (act + SEP + client + SEP + lease).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String sanitizeClientId(String raw) {
+        String id = raw.replace("|", "").trim();
+        if (id.length() > MAX_CLIENT_LENGTH) id = id.substring(0, MAX_CLIENT_LENGTH);
+        return id;
     }
 
     private static String sanitizeId(String raw) {

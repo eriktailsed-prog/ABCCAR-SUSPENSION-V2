@@ -1,10 +1,13 @@
 package br.eriktails.abccar;
 
+import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.os.Bundle;
 
 import br.eriktails.abccar.ble.BleManager;
 import br.eriktails.abccar.core.Diag;
+import br.eriktails.abccar.relay.RelaySessionManager;
 
 public class AbcCarApp extends Application {
     private static AbcCarApp instance;
@@ -15,10 +18,42 @@ public class AbcCarApp extends Application {
         super.onCreate();
         instance = this;
         ble = BleManager.getInstance(this);
+        RelaySessionManager.init(this);
+        registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+            }
+
+            @Override
+            public void onActivityStarted(Activity activity) {
+                RelaySessionManager.onActivityStarted(activity);
+            }
+
+            @Override
+            public void onActivityResumed(Activity activity) {
+            }
+
+            @Override
+            public void onActivityPaused(Activity activity) {
+            }
+
+            @Override
+            public void onActivityStopped(Activity activity) {
+                RelaySessionManager.onActivityStopped(activity);
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(Activity activity, Bundle outState) {
+            }
+
+            @Override
+            public void onActivityDestroyed(Activity activity) {
+            }
+        });
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             try {
-                Diag.e(this, "CRASH", "exceção não tratada em " + thread.getName(), error);
+                Diag.e(this, "CRASH", "exce\u00e7\u00e3o n\u00e3o tratada em " + thread.getName(), error);
             } catch (Throwable ignored) {
             }
             if (previous != null) {

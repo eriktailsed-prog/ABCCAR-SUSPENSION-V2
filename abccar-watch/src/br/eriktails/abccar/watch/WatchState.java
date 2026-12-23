@@ -15,6 +15,7 @@ public final class WatchState {
     public static final int MUTED = 0xFF9AA8BC;
 
     public static final String STATE_UNKNOWN = "UNKNOWN";
+    public static final String STATE_IDLE = "IDLE";
     public static final String STATE_READY = "READY";
     public static final String STATE_CONNECTING = "CONNECTING";
     public static final String STATE_DISCONNECTED = "DISCONNECTED";
@@ -52,11 +53,14 @@ public final class WatchState {
         return prefs(context).getInt(KEY_COLOR, MUTED);
     }
 
-    public static void setRelayState(Context context, String state) {
-        if (context == null || state == null) return;
+    public static boolean setRelayState(Context context, String state) {
+        if (context == null || state == null) return false;
         String value = state.trim().toUpperCase(java.util.Locale.US);
         if (value.isEmpty() || value.length() > 32) value = STATE_UNKNOWN;
+        String previous = getRelayState(context);
+        if (value.equals(previous)) return false;
         prefs(context).edit().putString(KEY_RELAY_STATE, value).apply();
+        return true;
     }
 
     public static String getRelayState(Context context) {
@@ -66,7 +70,11 @@ public final class WatchState {
     }
 
     public static String stateLabel(Context context) {
-        switch (getRelayState(context)) {
+        return labelFor(getRelayState(context));
+    }
+
+    public static String labelFor(String state) {
+        switch (state == null ? STATE_UNKNOWN : state) {
             case STATE_READY:
                 return "● Conectado";
             case STATE_CONNECTING:
@@ -79,19 +87,26 @@ public final class WatchState {
                 return "● Erro";
             case STATE_DISCONNECTED:
                 return "● Desconectado";
+            case STATE_IDLE:
+                return "● Ocioso";
             default:
                 return "● Sem conexão";
         }
     }
 
     public static int stateColor(Context context) {
-        switch (getRelayState(context)) {
+        return colorFor(getRelayState(context));
+    }
+
+    public static int colorFor(String state) {
+        switch (state == null ? STATE_UNKNOWN : state) {
             case STATE_READY:
                 return GREEN;
             case STATE_CONNECTING:
                 return AMBER;
-            case STATE_UNKNOWN:
-                return DANGER;
+            case STATE_IDLE:
+            case STATE_DISCONNECTED:
+                return MUTED;
             default:
                 return DANGER;
         }

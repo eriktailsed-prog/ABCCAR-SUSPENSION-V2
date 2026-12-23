@@ -8,6 +8,7 @@ import androidx.wear.protolayout.LayoutElementBuilders;
 import androidx.wear.protolayout.ModifiersBuilders;
 import androidx.wear.protolayout.StateBuilders;
 import androidx.wear.protolayout.TimelineBuilders;
+import androidx.wear.tiles.EventBuilders;
 import androidx.wear.tiles.RequestBuilders;
 import androidx.wear.tiles.ResourceBuilders;
 import androidx.wear.tiles.TileBuilders;
@@ -37,6 +38,19 @@ public class WatchTileService extends TileService {
     private static final String ID_DOWN = "down";
 
     @Override
+    protected void onTileEnterEvent(EventBuilders.TileEnterEvent event) {
+        super.onTileEnterEvent(event);
+        // Only a visible tile holds a lease; leaving sends END immediately.
+        WatchSessionClient.acquire(getApplicationContext(), WatchSessionClient.CLIENT_TILE);
+    }
+
+    @Override
+    protected void onTileLeaveEvent(EventBuilders.TileLeaveEvent event) {
+        super.onTileLeaveEvent(event);
+        WatchSessionClient.release(getApplicationContext(), WatchSessionClient.CLIENT_TILE);
+    }
+
+    @Override
     protected ListenableFuture<TileBuilders.Tile> onTileRequest(RequestBuilders.TileRequest request) {
         final ResolvableFuture<TileBuilders.Tile> future = ResolvableFuture.create();
         String clickId = null;
@@ -46,6 +60,15 @@ public class WatchTileService extends TileService {
         Diag.i(this, "TILE", "onTileRequest click=" + (clickId == null || clickId.isEmpty() ? "-" : clickId));
         final Command command = commandForClick(clickId);
         if (command == null) {
+            future.set(buildTile());
+            return future;
+        }
+        if (!WatchSessionClient.isActive(this, WatchSessionClient.CLIENT_TILE)) {
+            WatchSessionClient.acquire(getApplicationContext(), WatchSessionClient.CLIENT_TILE);
+        }
+        if (!WatchState.STATE_READY.equals(WatchState.getRelayState(this))) {
+            // Explicit tap while not READY: never queue or send a movement command.
+            Diag.i(this, "TILE", "toque ignorado ate READY cmd=" + command.name());
             future.set(buildTile());
             return future;
         }
@@ -149,8 +172,14 @@ public class WatchTileService extends TileService {
                 .build();
     }
 
-    /** Returns {text, argbColor} for the cached phone-to-module connection state. */
+    /** Returns {text, argbColor} for the active session or coherent idle state. */
     private String[] connectionStatus() {
+        if (!WatchSessionClient.isActive(this, WatchSessionClient.CLIENT_TILE)) {
+            return new String[]{
+                    WatchState.labelFor(WatchState.STATE_IDLE),
+                    String.valueOf(WatchState.colorFor(WatchState.STATE_IDLE))
+            };
+        }
         return new String[]{
                 WatchState.stateLabel(this),
                 String.valueOf(WatchState.stateColor(this))
